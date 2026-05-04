@@ -14,13 +14,19 @@
 
 import { useMemo } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
-import { useSelectedNodeActor, useActiveSession } from '../stores/selection';
+import {
+  useSelectedNodeActor,
+  useSelectedEventGroup,
+  useActiveSession,
+} from '../stores/selection';
 import { useTranscriptStream } from '../hooks/useTranscriptStream';
 import { NodeInspector } from './pipeline/NodeInspector';
 import { DesignCheckPanel } from './DesignCheckPanel';
+import { EventGroupDetail } from './EventGroupDetail';
 
 export function DetailRail(_props: IDockviewPanelProps) {
   const selectedNode = useSelectedNodeActor();
+  const selectedGroup = useSelectedEventGroup();
   const sessionId = useActiveSession();
   const stream = useTranscriptStream(500);
 
@@ -35,6 +41,9 @@ export function DetailRail(_props: IDockviewPanelProps) {
     return false;
   }, [stream.events, sessionId]);
 
+  // Chip group selection takes top priority — clicking a Swimlane chip is
+  // an explicit user gesture, more recent than any prior node click.
+  if (selectedGroup) return <EventGroupDetail />;
   if (selectedNode) return <NodeInspector />;
   if (hasDesignCheck) return <DesignCheckPanel />;
 
