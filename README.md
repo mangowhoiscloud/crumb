@@ -249,39 +249,53 @@ echo "/note hold off until I review the spec" >> ~/.crumb/projects/<id>/sessions
 | `npm run uninstall [-- --purge-data] [-- --purge-browsers]` | 빌드 산출물 제거. 옵션 플래그로 `~/.crumb` / Playwright 캐시 추가 제거 |
 | `npm run reset` | `dist/` + `node_modules/` 제거. `~/.crumb` 와 chromium 캐시는 보존 |
 
-## 아키텍처 (v0.1, 한 화면)
+## 아키텍처 (v0.4, 한 화면)
 
 ```
-USER (자연어) ─ goal/intervene ───▶ COORDINATOR (host harness 자체)
-                                        │ Task tool spawn (depth=1)
-              ┌──────────────────┬──────┴───────────┬─────────────────┐
-              ▼                  ▼                  ▼                 ▼
-        PLANNER LEAD        BUILDER ★          VERIFIER ★         BUILDER FALLBACK
-        (Socratic +         (sandwich +        (CourtEval inline   (Codex 죽었을 때)
-         3 specialist        5 skill —          4 sub-step:
-         inline:             tdd-iron-law,      grader/critic/
-         concept /           verification-      defender/
-         research /          before-completion, regrader)
-         visual)             code-review,
-                             parallel-dispatch,
-                             subagent-spawn)
-              │                  │                  │
-              └──────────────────┴────────────┬─────┘
-                                              │
-                            qa_check effect (★ deterministic, no LLM)
-                            emits kind=qa.result (D2/D6 ground truth)
-                                              │
-                                              ▼
-                              transcript.jsonl (35 kind, append-only)
-                                              │
-                                              ▼
-                              control plane (pure reducer + state)
+USER (자연어) ─ goal / intervene ───▶ COORDINATOR (host harness 자체, inline)
+                                          │ Task tool spawn (depth=1)
+              ┌──────────────────┬────────┴─────────┬──────────────────┐
+              ▼                  ▼                  ▼                  ▼
+        PLANNER LEAD ◀───── RESEARCHER ★         BUILDER ★         VERIFIER ★
+        (2-phase spawn —   (gemini-sdk           (sandwich +        (CourtEval inline
+         A: Socratic +      Gemini 3.1 Pro       5 procedural       4 sub-step:
+         Concept;           native YouTube       skills —           grader → critic →
+         handoff to         URL @ 10fps,         tdd-iron-law,      defender → regrader,
+         researcher;        OR text-only         verification-      reviewer 페르소나).
+         B: Design +        claude-local         before-completion, judge-input.jsonl
+         Synth, resume      fallback)            code-review,       번들로 hard input
+         after researcher                        parallel-dispatch, isolation
+         handoff)                                subagent-spawn)    (v0.4)
+         · Inline: concept-
+           designer +
+           visual-designer
+           specialists
+         · game-design.md
+           contract (4 actor
+           inline-read)
+              │                  │                  │                  │
+              └──────────────────┴────────┬─────────┴──────────────────┘
+                                          │
+                       qa_check effect (★ deterministic, no LLM)
+                       emits kind=qa.result + judge-input.jsonl 번들
+                       (D2 / D6 ground truth + AC8 portability gate +
+                        verifier 의 hard input isolation)
+                                          │
+                                          ▼
+                       transcript.jsonl (35 kind × 11 field, append-only,
+                       ULID-sorted, replay-deterministic)
+                                          │
+                                          ▼
+                       control plane (pure reducer + state)
+                       reduce(transcript) → byte-identical 재현
 ```
 
-- **외부 5 actor** + **3 specialist** (Planner inline) + **5 skill** (procedural workflow)
+- **5 actor** (planner-lead / researcher / builder / verifier / coordinator) + **2 specialist** (planner inline: concept-designer / visual-designer) + **1 contract** (`agents/specialists/game-design.md`, 4 actor inline-read) + **5 procedural skill** (sandwich-loaded)
 - **Multi-host 4 entry**: Claude Code skill / Codex CLI / Gemini CLI / headless `crumb run`
 - **스키마**: 35 kind × 11 field × 13 specialist step × 8 actor × OTel GenAI alias
-- **3-layer scoring**: reducer-auto (D3/D4) + qa-check-effect (D2/D6, deterministic) + verifier-llm (D1, semantic)
+- **3-layer scoring (D1–D6 source-of-truth matrix)**: reducer-auto (D4 + D3/D5 의 auto 성분) + qa-check-effect (D2 / D6, deterministic ground truth) + verifier-llm (D1 + D3/D5 의 LLM 성분). D3 / D5 는 LLM + auto 두 성분을 `combineDimScore()` 가 결정론적으로 평균.
+- **v0.4 강화**: AC predicates 명문화 / judge-input.jsonl 번들 (verifier hard input isolation, prompt-only enforcement 의 ~50% 한계 보강) / 수치적 self-bias discount (D1 −0.5 when `cross_provider=false`)
+- **PR-Prune-2 (제거됨)**: 이전 다이어그램의 `builder-fallback` actor 는 폐기. circuit-OPEN 처리는 이제 같은 builder actor 의 **adapter swap** 으로 단순화 (production 세션 0 spawn 누적 → 가지치기)
 - **비용**: $0/session (Claude Max + Codex Plus + Gemini Advanced 구독) 또는 `--adapter mock` (무료)
 - **설정 자유도**: actor 별 `(harness × provider × model)` 3-tuple, 사용자가 preset 으로 선택, 명시 없으면 ambient (entry host 따라감)
 

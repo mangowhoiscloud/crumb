@@ -32,7 +32,13 @@ updated: 2026-05-02
 
 # Crumb System Architecture v0.1 — Multi-host × (harness × provider × model)
 
-> **Canonical synthesis lock.** This page replaces v2 ([[bagelcode-system-architecture]] §1-§2 diagrams). v2's §3-§9 (38-kind schema core, prompt assembly procedure) are absorbed into §3-§4 of this page and corrected to 40 kinds (v0.1 adds qa.result, meta count corrected from 6 → 7). On top of [[bagelcode-host-harness-decision]]'s Hybrid lock, this page adds (a) Multi-host 3 entries, (b) 3-tuple actor binding, (c) ambient fallback, and (d) 3-layer scoring.
+> **⚠️ 2026-05-04 supersession (partial).** This page is preserved as the v0.1 lock record. Two structural decisions on this page have since moved:
+> 1. **`builder-fallback` actor removed** (PR-Prune-2). Circuit-OPEN now performs an **adapter swap on the same builder actor** instead of spawning a separate fallback agent. Production sessions accumulated zero `builder-fallback` spawns, so the path was pruned. References on lines 70 / 238 / 242 / 420 / 474 / 576 / 586 / 779 of this page reflect the v0.1 design and should be read as historical.
+> 2. **researcher promoted to its own actor** (v0.3.0). Previously a planner-lead inline-read specialist alongside concept-designer / visual-designer; now an outer actor bound by default to `gemini-sdk` (Gemini 3.1 Pro, native YouTube URL @ 10fps multimodal video) with a `claude-local` text-only fallback. Planner-lead retains 2 specialists inline (concept-designer + visual-designer) and the `agents/specialists/game-design.md` contract.
+>
+> Both decisions are integrated into [[bagelcode-system-architecture-v0.4]] (current canonical). The verifier hard input isolation (`judge-input.jsonl` bundle) and numerical self-bias discount also live in v0.4.
+
+> **Canonical synthesis lock (v0.1).** This page replaces v2 ([[bagelcode-system-architecture]] §1-§2 diagrams). v2's §3-§9 (38-kind schema core, prompt assembly procedure) are absorbed into §3-§4 of this page and corrected to 40 kinds (v0.1 adds qa.result, meta count corrected from 6 → 7). On top of [[bagelcode-host-harness-decision]]'s Hybrid lock, this page adds (a) Multi-host 3 entries, (b) 3-tuple actor binding, (c) ambient fallback, and (d) 3-layer scoring.
 
 ---
 

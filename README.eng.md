@@ -256,37 +256,53 @@ Every command is invoked via `npx crumb …` from the cloned repo (or `npx --pre
 
 ---
 
-## Architecture (one screen)
+## Architecture (v0.4, one screen)
 
 ```
-USER (natural language) ─ goal/intervene ───▶ COORDINATOR (host harness itself)
-                                        │ Task tool spawn (depth=1)
-              ┌──────────────────┬───────┴────────┬──────────────┐
-              ▼                  ▼                ▼              ▼
-        PLANNER LEAD         RESEARCHER         BUILDER       VERIFIER
-        (Socratic +          (gemini-sdk        (sandwich +    (CourtEval
-         Concept; then        Gemini 3.1 Pro    5 procedural   inline 4
-         handoff to           native YouTube    skills)        sub-step)
-         researcher;          URL @ 10fps)
-         resume for
-         Design + Synth)
-              │                  │                │              │
-              └──────────────────┴────────┬───────┴──────────────┘
-                                          │
-                            qa_check effect (★ deterministic, no LLM)
-                            emits kind=qa.result (D2/D6 ground truth)
-                                          │
-                                          ▼
-                              transcript.jsonl (35 kinds, append-only)
-                                          │
-                                          ▼
-                              control plane (pure reducer + state)
+USER (natural language) ─ goal / intervene ───▶ COORDINATOR (host harness, inline)
+                                                    │ Task tool spawn (depth=1)
+              ┌──────────────────┬─────────┬────────┴─────────┬──────────────────┐
+              ▼                  ▼         ▼                  ▼                  ▼
+        PLANNER LEAD ◀───── RESEARCHER ★              BUILDER ★              VERIFIER ★
+        (2-phase spawn —   (gemini-sdk                (sandwich +            (CourtEval inline
+         A: Socratic +      Gemini 3.1 Pro            5 procedural           4 sub-step:
+         Concept;           native YouTube            skills —               grader → critic →
+         handoff to         URL @ 10fps,              tdd-iron-law,          defender → regrader,
+         researcher;        OR text-only              verification-          reviewer persona).
+         B: Design +        claude-local              before-completion,     judge-input.jsonl
+         Synth, resumes     fallback)                 code-review,           bundle for hard
+         after researcher                             parallel-dispatch,     input isolation (v0.4)
+         handoff)                                     subagent-spawn)
+         · Inline: concept-
+           designer +
+           visual-designer
+           specialists
+         · game-design.md
+           contract (read by
+           4 actors inline)
+              │                  │                       │                       │
+              └──────────────────┴───────────┬───────────┴───────────────────────┘
+                                             │
+                       qa_check effect (★ deterministic, no LLM)
+                       emits kind=qa.result + judge-input.jsonl bundle
+                       (D2 / D6 ground truth + AC8 portability gate +
+                        verifier hard input isolation)
+                                             │
+                                             ▼
+                       transcript.jsonl (35 kinds × 11 fields, append-only,
+                       ULID-sorted, replay-deterministic)
+                                             │
+                                             ▼
+                       control plane (pure reducer + state)
+                       reduce(transcript) → byte-identical replay
 ```
 
-- **5 actors** + **2 specialists** (planner inline) + **1 contract** (`agents/specialists/game-design.md`) + **5 procedural skills**
+- **5 actors** (planner-lead / researcher / builder / verifier / coordinator) + **2 specialists** (planner inline: concept-designer / visual-designer) + **1 contract** (`agents/specialists/game-design.md`, read by 4 actors inline) + **5 procedural skills** (sandwich-loaded)
 - **Multi-host 4 entry**: Claude Code skill / Codex CLI / Gemini CLI / headless `crumb run`
 - **Schema**: 35 kinds × 11 fields × 13 specialist steps × 8 actors × OTel GenAI alias
-- **3-layer scoring**: reducer-auto (D4 + auto components of D3/D5) + qa-check-effect (D2/D6, deterministic) + verifier-llm (D1 + LLM components of D3/D5)
+- **3-layer scoring (D1–D6 source-of-truth matrix)**: reducer-auto (D4 + auto components of D3/D5) + qa-check-effect (D2/D6, deterministic ground truth) + verifier-llm (D1 + LLM components of D3/D5). D3/D5 split into LLM + auto components combined deterministically by `combineDimScore()`.
+- **v0.4 reinforcements**: AC predicates promoted to first-class / judge-input.jsonl bundle (hard input isolation; closes the ~50% gap of prompt-only enforcement) / numerical self-bias discount (D1 −0.5 when `cross_provider=false`)
+- **PR-Prune-2 (removed)**: the previous diagram's `builder-fallback` actor is gone; circuit-OPEN now performs an **adapter swap** on the same builder actor (zero spawns ever in production sessions, pruned)
 - **Cost**: $0/session via subscriptions (Claude Max + Codex Plus + Gemini Advanced) — or `--adapter mock` for free
 - **Configurability**: `(harness × provider × model)` 3-tuple per actor; user picks via preset; ambient fallback follows entry host
 
