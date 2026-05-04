@@ -1,8 +1,8 @@
+# Crumb
+
 <p align="center">
   <img src="docs/assets/crumb-logo.png" alt="Crumb 로고 — 베이글 부스러기 마스코트와 CRUMB 워드마크" width="520">
 </p>
-
-# Crumb
 
 > 캐주얼 게임 prototype 을 위한 멀티 에이전트 실행 하네스. 한 줄 피치 → multi-host AI 코딩 에이전트가 Planner → Builder → deterministic QA check → Verifier (CourtEval) 로 협업, 사용자는 자연어로 언제든 개입.
 
@@ -36,18 +36,18 @@ Crumb + Crumb Studio 의 설계 발전 과정과 실제 세션 라이브 walkthr
 
 캐주얼 게임 스튜디오의 신작팀 AI 개발자 과제 (2026-05-03 마감) 응시작.
 
-### 메일 verbatim 정조준 (평가자 ctrl-F)
+### 설계 목표 매트릭스
 
-| 메일 키워드 | Crumb 충족 위치 |
+| GOAL | 충족 위치 |
 |---|---|
-| "Claude Code, Codex, Gemini CLI **등 다양한 에이전트를 동시에 사용**" (메일 verbatim) | `bagelcode-cross-3way` preset (default) — builder=Codex, verifier=Gemini, 나머지 ambient. 3 host first-class. |
-| "여러 AI 에이전트가 **서로 통신**" | 8 actor × 35 transcript kind, actor 간 `kind=handoff.{requested,rollback}`. |
-| "사용자가 협업 과정에 **개입하거나 관찰**" | 5 user.* event × 4 host = 20-cell matrix. 자연어 → `kind=user.intervene`. |
-| "통신 방식 / 프로토콜 / UI **자유**" | JSONL transcript + 4 entry path (Claude Code / Codex / Gemini / headless). |
-| "AI 코딩 에이전트를 사용하여 개발" | Claude Code + Codex 로 직접 개발 — commits, sandwich, helpers, OTel exporter 가 흔적. |
-| "**README대로 실행**시 동작" | `git clone … && npm run setup && npx crumb run --goal "…" --adapter mock` — 인증 0, 결정론. |
-| "**.md 파일 포함**" | agents/*.md (5) + skills/*.md (5) + specialists/*.md (3) + .{claude,codex,gemini}/ entries (5). |
-| "JSONL **또는** 녹화" | `transcript.jsonl` 35 kind; 데모 스크린캐스트 follow-up. |
+| 다양한 호스트 에이전트 동시 사용 (Claude Code / Codex / Gemini CLI) | `bagelcode-cross-3way` preset (default) — builder=Codex, verifier=Gemini, 나머지 ambient. 3 host first-class. |
+| 에이전트 간 상호 통신 | 8 actor × 35 transcript kind, actor 간 `kind=handoff.{requested,rollback}`. |
+| 사용자 개입 + 관찰 | 5 user.* event × 4 host = 20-cell matrix. 자연어 → `kind=user.intervene`. |
+| 통신 방식 / 프로토콜 / UI 자유 | JSONL transcript + 4 entry path (Claude Code / Codex / Gemini / headless). |
+| AI 코딩 에이전트로 직접 개발 | Claude Code + Codex 로 구현 — commits, sandwich, helpers, OTel exporter 가 흔적. |
+| README 그대로 재현 동작 | `git clone … && npm run setup && npx crumb run --goal "…" --adapter mock` — 인증 0, 결정론. |
+| `.md` 산출물 포함 | agents/*.md (5) + skills/*.md (5) + specialists/*.md (3) + .{claude,codex,gemini}/ entries (5). |
+| JSONL 로그 또는 시연 녹화 | `transcript.jsonl` 35 kind + 라이브 시연 영상 (상단 임베드). |
 
 ## 빠른 시작
 
@@ -299,7 +299,7 @@ actor 별 `(harness × provider × model)` 결정은 **사용자가** 선택. Cr
 | Preset | Binding | 사용 사례 |
 |---|---|---|
 | **(no preset)** ambient | 모든 actor 가 entry host 따라감 (e.g. claude-code + claude-opus-4-7) | 가장 단순 — 인증된 환경 그대로 |
-| **`bagelcode-cross-3way`** | builder=codex+gpt-5.5-codex / verifier=gemini-cli+gemini-3-1-pro / 나머지 ambient | 채용 메일 verbatim "Claude Code, Codex, Gemini CLI 등 동시 사용" 정조준. 3-provider cross-assemble |
+| **`bagelcode-cross-3way`** | builder=codex+gpt-5.5-codex / verifier=gemini-cli+gemini-3-1-pro / 나머지 ambient | 3-provider cross-assemble — Claude Code / Codex / Gemini CLI 동시 사용 시나리오 |
 | **`mock`** | 모든 actor = mock adapter | CI / 인증 없음 / 결정론 데모 |
 | **`sdk-enterprise`** | API key 직접 (subscription 우회) | Production / ToS 안전 (Anthropic 3rd-party OAuth 차단 회피) |
 | **`solo`** | 단일 entry host + 단일 model | 최소 셋업 데모 |

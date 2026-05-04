@@ -1,8 +1,8 @@
+# Crumb
+
 <p align="center">
   <img src="docs/assets/crumb-logo.png" alt="Crumb logo — bagel-bread mascot with the wordmark CRUMB" width="520">
 </p>
-
-# Crumb
 
 > Multi-agent execution harness for casual game prototyping. Pitch a game in one line; AI coding agents (Claude Code / Codex / Gemini CLI) collaborate through Planner → Builder → deterministic QA → Verifier; you watch, intervene, release. Every step is a replay-deterministic transcript.
 
@@ -180,7 +180,7 @@ Use `alias crumb='npx --prefix /path/to/crumb crumb'` in your shell rc to drop t
 | Preset | Binding | Use case |
 |---|---|---|
 | **(no preset)** ambient | Every actor follows the entry host (e.g. claude-code + claude-opus) | Simplest path; whatever you have authenticated |
-| **`bagelcode-cross-3way`** | builder=Codex / verifier=Gemini / rest=ambient | Recruiter mail verbatim — 3-provider cross-assemble |
+| **`bagelcode-cross-3way`** | builder=Codex / verifier=Gemini / rest=ambient | 3-provider cross-assemble — Claude Code / Codex / Gemini CLI concurrently |
 | **`mock`** | All actors = mock adapter, deterministic | CI / no auth / 1-second smoke |
 | **`sdk-enterprise`** | API key direct (subscription bypass) | Production / ToS-safe / enterprise key holders |
 | **`solo`** | Single entry host, single model | Minimal-setup demo |
