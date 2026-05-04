@@ -9,7 +9,7 @@
 [![CI](https://github.com/mangowhoiscloud/crumb/actions/workflows/ci.yml/badge.svg)](https://github.com/mangowhoiscloud/crumb/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-캐주얼 게임 스튜디오의 신작팀 AI Developer 채용 과제 (마감 2026-05-03 23:59 KST) 응시작. English documentation: [README.eng.md](./README.eng.md).
+ENG: [README.eng.md](./README.eng.md).
 
 ## 개발 과정과 라이브 시연
 
