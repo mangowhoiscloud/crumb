@@ -24,19 +24,19 @@ Crumb + Crumb Studio 의 설계 발전 과정과 실제 세션 walkthrough.
 
 ## 이름의 의미
 
-**Crumb = 베이글 부스러기** — 베이글코드 brand motif + **breadcrumb pattern** (LLM agent 표준 path tracing / error steering, Hansel & Gretel metaphor) + transcript.jsonl 에 남는 에이전트 의사결정의 trail. 3중 의미.
+**Crumb = 베이글 부스러기** — 채용 회사의 brand motif + **breadcrumb pattern** (LLM agent 표준 path tracing / error steering, Hansel & Gretel metaphor) + transcript.jsonl 에 남는 에이전트 의사결정의 trail. 3중 의미.
 
 ## 핵심 메시지
 
 이 도구는 멀티 에이전트 협업을 단순 채팅이 아니라 **관찰·개입·평가·재현 가능한 실행 프로토콜**로 다룹니다. 모든 메시지·도구 호출·산출물·사용자 개입·deterministic QA 결과·judge 점수가 **35 kind × 11 field × 13 specialist step × 8 actor** transcript 한 줄로 영속.
 
-베이글코드 [신작팀 AI 개발자 과제](https://career.bagelcode.com/ko/o/208045) (2026-05-03 마감) 응시작.
+캐주얼 게임 스튜디오의 신작팀 AI 개발자 과제 (2026-05-03 마감) 응시작.
 
 ### 메일 verbatim 정조준 (평가자 ctrl-F)
 
 | 메일 키워드 | Crumb 충족 위치 |
 |---|---|
-| "Claude Code, Codex, Gemini CLI **등 다양한 에이전트를 동시에 사용**" | `bagelcode-cross-3way` preset (default) — builder=Codex, verifier=Gemini, 나머지 ambient. 3 host first-class. |
+| "Claude Code, Codex, Gemini CLI **등 다양한 에이전트를 동시에 사용**" (메일 verbatim) | `bagelcode-cross-3way` preset (default) — builder=Codex, verifier=Gemini, 나머지 ambient. 3 host first-class. |
 | "여러 AI 에이전트가 **서로 통신**" | 8 actor × 35 transcript kind, actor 간 `kind=handoff.{requested,rollback}`. |
 | "사용자가 협업 과정에 **개입하거나 관찰**" | 5 user.* event × 4 host = 20-cell matrix. 자연어 → `kind=user.intervene`. |
 | "통신 방식 / 프로토콜 / UI **자유**" | JSONL transcript + 4 entry path (Claude Code / Codex / Gemini / headless). |
@@ -71,7 +71,7 @@ npx crumb-studio                  # http://127.0.0.1:7321/ — 브라우저 자�
 
 > **왜 `npm link` / 글로벌 install 안 쓰나?** 글로벌 symlink 는 monorepo workspace 의 Node resolution 을 꼬이게 만들고, 공유 머신에서 사용자 계정을 넘어 leak 되며, 깨끗한 uninstall 을 위해 수동 추적이 필요합니다. `npx <bin>` 은 workspace `bin` 을 zero global state 로 resolve — `git clone`-and-delete 만으로 모든 Crumb 파일이 사라집니다.
 
-> **npm 의 `crumb` 는 무관 패키지입니다.** npm 에 등록된 `crumb` (v7.x) 은 이 저장소와 관련 없는 다른 프로젝트입니다. Crumb 은 현재 **clone-only** (Bagelcode 평가 전 npm publish 보류). `npm i -g crumb` 하지 마세요 — 이 코드베이스가 설치되지 않습니다.
+> **npm 의 `crumb` 는 무관 패키지입니다.** npm 에 등록된 `crumb` (v7.x) 은 이 저장소와 관련 없는 다른 프로젝트입니다. Crumb 은 현재 **clone-only** (채용 평가 전 npm publish 보류). `npm i -g crumb` 하지 마세요 — 이 코드베이스가 설치되지 않습니다.
 
 > **Chromium 다운로드 건너뛰기** (CI / air-gapped 환경): `CRUMB_SKIP_PLAYWRIGHT_INSTALL=1 npm run setup`. qa-check D6 portability gate 는 signal-only 로 남고, D2 lint + size gate 는 그대로 동작.
 
@@ -233,7 +233,7 @@ echo "/note hold off until I review the spec" >> ~/.crumb/projects/<id>/sessions
 | `crumb ls` | `~/.crumb/projects/*/sessions/` 모든 세션 + 이벤트 수 |
 | `crumb release <session-id> [--as vN]` | 산출물 스냅샷을 versions/ 로 + `kind=version.released` |
 | `crumb versions` | 릴리스 마일스톤 + parent chain |
-| `crumb copy-artifacts <session-id\|vN> --to <dest>` | frozen 산출물 복사 (베이글코드 제출용) |
+| `crumb copy-artifacts <session-id\|vN> --to <dest>` | frozen 산출물 복사 (제출용) |
 | `crumb migrate [--dry-run]` | 레거시 `<cwd>/sessions/` 를 `~/.crumb/projects/<id>/sessions/` 로 이동 |
 | `crumb studio [--port ...] [--bind ...]` | 웹 콘솔 (= `crumb-studio`) |
 | `crumb --version` / `-v` | 패키지 버전 출력 |
@@ -293,7 +293,7 @@ actor 별 `(harness × provider × model)` 결정은 **사용자가** 선택. Cr
 | Preset | Binding | 사용 사례 |
 |---|---|---|
 | **(no preset)** ambient | 모든 actor 가 entry host 따라감 (e.g. claude-code + claude-opus-4-7) | 가장 단순 — 인증된 환경 그대로 |
-| **`bagelcode-cross-3way`** | builder=codex+gpt-5.5-codex / verifier=gemini-cli+gemini-3-1-pro / 나머지 ambient | 베이글코드 메일 verbatim "Claude Code, Codex, Gemini CLI 등 동시 사용" 정조준. 3-provider cross-assemble |
+| **`bagelcode-cross-3way`** | builder=codex+gpt-5.5-codex / verifier=gemini-cli+gemini-3-1-pro / 나머지 ambient | 채용 메일 verbatim "Claude Code, Codex, Gemini CLI 등 동시 사용" 정조준. 3-provider cross-assemble |
 | **`mock`** | 모든 actor = mock adapter | CI / 인증 없음 / 결정론 데모 |
 | **`sdk-enterprise`** | API key 직접 (subscription 우회) | Production / ToS 안전 (Anthropic 3rd-party OAuth 차단 회피) |
 | **`solo`** | 단일 entry host + 단일 model | 최소 셋업 데모 |
@@ -372,7 +372,7 @@ Preset 파일: `.crumb/presets/*.toml`. **Cross-provider 는 별도 flag 가 아
 | 모드 | 사용 시점 | 머신 간 일관성 |
 |---|---|---|
 | **Ambient** (기본) | 한 머신에서 끝나는 작업 | ❌ 다른 머신/다른 cwd → 다른 `<project-id>`. 16-hex prefix 는 로컬 캐시 키일 뿐. |
-| **Pinned** (`crumb init --pin`) | Bagelcode 제출 / 평가자 데모 / 재현이 필요한 모든 작업 | ✅ `<cwd>/.crumb/project.toml` 에 stable ULID 박힘. **그 파일을 git 에 commit** 하면 어느 머신에서 clone 하든 같은 `<project-id>` 로 풀려서 모든 머신이 같은 `~/.crumb/projects/<id>/sessions/` 버킷에 모임. |
+| **Pinned** (`crumb init --pin`) | 평가자 제출 / 평가자 데모 / 재현이 필요한 모든 작업 | ✅ `<cwd>/.crumb/project.toml` 에 stable ULID 박힘. **그 파일을 git 에 commit** 하면 어느 머신에서 clone 하든 같은 `<project-id>` 로 풀려서 모든 머신이 같은 `~/.crumb/projects/<id>/sessions/` 버킷에 모임. |
 
 ```bash
 mkdir -p ~/projects/match3 && cd ~/projects/match3
@@ -386,7 +386,7 @@ git add .crumb/project.toml && git commit -m "chore: pin project id"
 
 `crumb release <session-ulid> --as v1 [--label "demo"]` 가 소스 세션의 `artifacts/` 트리를 `~/.crumb/projects/<project-id>/versions/v1[-demo]/` 로 스냅샷하고, `manifest.toml` (가장 최근 `judge.score` 의 스코어카드 + 파일별 sha256) 작성, 소스 세션 `transcript.jsonl` 에 `kind=version.released` append. 소스 세션을 지워도 버전은 동결 상태 그대로.
 
-`crumb copy-artifacts <session|vN> --to <dest>` 는 Bagelcode 제출 라인 — 선택한 artifacts/ 트리를 `~/.crumb/...` 밖의 일반 폴더로 복사 (zip 가능).
+`crumb copy-artifacts <session|vN> --to <dest>` 는 제출 라인 — 선택한 artifacts/ 트리를 `~/.crumb/...` 밖의 일반 폴더로 복사 (zip 가능).
 
 이 산출물은 **Unity 신작팀의 input asset** — Crumb 는 production Unity workflow **앞 단계**의 prototype 검증 도구.
 

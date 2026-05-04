@@ -5,7 +5,7 @@
 [![CI](https://github.com/mangowhoiscloud/crumb/actions/workflows/ci.yml/badge.svg)](https://github.com/mangowhoiscloud/crumb/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-Built for the [Bagelcode New Title Team AI Developer recruitment task](https://career.bagelcode.com/ko/o/208045) (deadline 2026-05-03 23:59 KST). 한국어 문서: [README.ko.md](./README.ko.md).
+Built for an AI Developer recruitment task at a casual-game studio (deadline 2026-05-03 23:59 KST). 한국어 문서: [README.ko.md](./README.ko.md).
 
 ## Demo — development journey + live walkthrough
 
@@ -74,7 +74,7 @@ npx crumb replay <session-id>      # the session-id is printed at the top of the
 
 > **Why `npx`, not `npm link` or `npm i -g`?** Global symlinks tangle Node's resolution under monorepo workspaces and leak across user accounts. `npx <bin>` resolves the workspace bin directly with zero global state, so removing the clone is enough to uninstall every Crumb file.
 
-> **`crumb` on npm is a different package.** The npm package named `crumb` (v7.x) is unrelated to this repository. Crumb is **clone-only** until after the Bagelcode evaluation. Do not `npm i -g crumb` — it will not install this codebase.
+> **`crumb` on npm is a different package.** The npm package named `crumb` (v7.x) is unrelated to this repository. Crumb is **clone-only** until after the recruitment evaluation. Do not `npm i -g crumb` — it will not install this codebase.
 
 ---
 
@@ -228,7 +228,7 @@ Every command is invoked via `npx crumb …` from the cloned repo (or `npx --pre
 | `crumb ls` | List the current project's sessions |
 | `crumb release <session> [--as vN]` | Snapshot artifacts into versions/ + emit `kind=version.released` |
 | `crumb versions` | List released milestones with parent chain |
-| `crumb copy-artifacts <session\|vN> --to <dest>` | Copy frozen artifacts (Bagelcode submission) |
+| `crumb copy-artifacts <session\|vN> --to <dest>` | Copy frozen artifacts (evaluator submission) |
 | `crumb migrate [--dry-run]` | Move legacy `<cwd>/sessions/` into `~/.crumb/projects/<id>/sessions/` |
 | `crumb-studio [--port 7321] [--bind 127.0.0.1] [--no-open]` | Live observability studio (HTTP + SSE) |
 
@@ -347,7 +347,7 @@ For the canonical spec, see [`wiki/concepts/bagelcode-system-architecture-v0.1.m
 | Mode | When to use | Cross-machine consistency |
 |---|---|---|
 | **Ambient** (default) | Throwaway / single-machine work | ❌ Different machine or different absolute cwd → different `<project-id>`. The 16-hex prefix is purely a local cache key. |
-| **Pinned** (`crumb init --pin`) | Bagelcode submission, shared evaluator demo, anything you want to reproduce | ✅ Writes a stable ULID into `<cwd>/.crumb/project.toml`. **Commit that file to git** → every clone of the repo on every machine resolves to the same `<project-id>`, so sessions land in the same `~/.crumb/projects/<id>/sessions/` bucket regardless of where the clone lives on disk. |
+| **Pinned** (`crumb init --pin`) | Evaluator submission, shared evaluator demo, anything you want to reproduce | ✅ Writes a stable ULID into `<cwd>/.crumb/project.toml`. **Commit that file to git** → every clone of the repo on every machine resolves to the same `<project-id>`, so sessions land in the same `~/.crumb/projects/<id>/sessions/` bucket regardless of where the clone lives on disk. |
 
 ```bash
 # In the directory you'll iterate from:
@@ -362,7 +362,7 @@ After that, every `crumb run` from any clone of the same repo writes to the same
 
 `crumb release <session-ulid> --as v1 [--label "demo"]` snapshots the source session's `artifacts/` tree into `~/.crumb/projects/<project-id>/versions/v1[-demo]/`, writes `manifest.toml` (scorecard from the most recent `judge.score` event + per-file sha256), and appends `kind=version.released` to the source session's `transcript.jsonl`. Versions stay frozen even if you delete the source session.
 
-`crumb copy-artifacts <session|vN> --to <dest>` is the Bagelcode-submission line: copies the chosen artifacts/ tree out of `~/.crumb/...` into a plain folder you can zip up.
+`crumb copy-artifacts <session|vN> --to <dest>` is the submission line: copies the chosen artifacts/ tree out of `~/.crumb/...` into a plain folder you can zip up.
 
 ---
 
@@ -404,7 +404,7 @@ See [wiki/synthesis/bagelcode-frontier-rationale-5-claims.md](./wiki/synthesis/b
 - [protocol/schemas/message.schema.json](./protocol/schemas/message.schema.json) — JSON Schema (draft 2020-12)
 - [.claude/skills/crumb/SKILL.md](./.claude/skills/crumb/SKILL.md) — Claude Code host harness entry
 - [.crumb/presets/](./.crumb/presets/) — `bagelcode-cross-3way` / `mock` / `sdk-enterprise` / `solo`
-- [wiki/](./wiki/) — Bagelcode design rationale (subset of mango-wiki, 35 pages)
+- [wiki/](./wiki/) — Design rationale (subset of mango-wiki, 35 pages)
 - [CHANGELOG.md](./CHANGELOG.md) — release notes (Keep a Changelog 1.1.0)
 
 ---
