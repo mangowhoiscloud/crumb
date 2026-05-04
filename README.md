@@ -7,6 +7,23 @@
 
 Built for the [Bagelcode New Title Team AI Developer recruitment task](https://career.bagelcode.com/ko/o/208045) (deadline 2026-05-03 23:59 KST). 한국어 문서: [README.ko.md](./README.ko.md).
 
+## Demo — development journey + live walkthrough
+
+Covers Crumb + Crumb Studio's design evolution and a live session walkthrough.
+
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=WbGNpE9TClI">
+    <img src="https://img.youtube.com/vi/WbGNpE9TClI/maxresdefault.jpg" alt="Crumb + Crumb Studio — development journey + live demo" width="640">
+  </a>
+</p>
+
+<details>
+<summary>Embed (renders on platforms that allow iframes)</summary>
+
+<iframe width="640" height="360" src="https://www.youtube.com/embed/WbGNpE9TClI" title="Crumb + Crumb Studio — development journey + live demo" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
+
+</details>
+
 ---
 
 ## What you'll get in 5 minutes

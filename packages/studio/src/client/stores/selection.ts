@@ -23,15 +23,29 @@ export type OutputSource =
   | { mode: 'session' }
   | { mode: 'version'; projectId: string; versionDir: string };
 
+/**
+ * Swimlane chip click → DetailRail group-detail mode. Carries the actor
+ * (lane it came from), kind (chip label), and the consecutive event ids
+ * the chip collapsed. Rail's mode-0 takes priority over node-inspector
+ * so chip click always wins (most-recent-action-wins for selection).
+ */
+export interface SelectedEventGroup {
+  actor: string;
+  kind: string;
+  ids: string[];
+}
+
 interface State {
   activeSessionId: string | null;
   selectedNodeActor: string | null;
+  selectedEventGroup: SelectedEventGroup | null;
   outputSource: OutputSource;
 }
 
 let state: State = {
   activeSessionId: null,
   selectedNodeActor: null,
+  selectedEventGroup: null,
   outputSource: { mode: 'session' },
 };
 const listeners = new Set<() => void>();
@@ -47,13 +61,14 @@ function notify(): void {
 
 export function setActiveSession(id: string | null): void {
   if (state.activeSessionId === id) return;
-  // Switching session also clears the node selection + resets output source —
-  // node IDs are session-agnostic but the inspector is session-bound, and a
+  // Switching session also clears the node selection + group selection +
+  // resets output source — node IDs / event ids are session-bound, and a
   // frozen-version preview pinned to a different project would be misleading.
   state = {
     ...state,
     activeSessionId: id,
     selectedNodeActor: null,
+    selectedEventGroup: null,
     outputSource: { mode: 'session' },
   };
   notify();
@@ -61,7 +76,14 @@ export function setActiveSession(id: string | null): void {
 
 export function setSelectedNodeActor(actor: string | null): void {
   if (state.selectedNodeActor === actor) return;
-  state = { ...state, selectedNodeActor: actor };
+  // Selecting a node clears the chip group selection — both modes target
+  // the same DetailRail real estate, latest action wins.
+  state = { ...state, selectedNodeActor: actor, selectedEventGroup: null };
+  notify();
+}
+
+export function setSelectedEventGroup(group: SelectedEventGroup | null): void {
+  state = { ...state, selectedEventGroup: group, selectedNodeActor: null };
   notify();
 }
 
@@ -82,6 +104,14 @@ export function useSelectedNodeActor(): string | null {
   return useSyncExternalStore(
     subscribe,
     () => state.selectedNodeActor,
+    () => null,
+  );
+}
+
+export function useSelectedEventGroup(): SelectedEventGroup | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => state.selectedEventGroup,
     () => null,
   );
 }

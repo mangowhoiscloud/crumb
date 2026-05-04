@@ -14,7 +14,7 @@
  * src/inbox/parser.ts owns grammar.
  */
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { api } from '../lib/api';
 import { useActiveSession } from '../stores/selection';
 
@@ -115,15 +115,19 @@ export function SlashBar() {
   // `Tab` or `Enter` accepts the highlighted entry; ↑↓ navigates within
   // the menu (history nav suppressed while menu open). Matches drawn
   // from ALL_COMMANDS. Empty when input doesn't start with `/`.
+  const [completionIdx, setCompletionIdx] = useState<number>(0);
   const completions = text.startsWith('/')
     ? ALL_COMMANDS.filter((c) => c.toLowerCase().startsWith(text.toLowerCase())).slice(0, 8)
     : [];
-  const [completionIdx, setCompletionIdx] = useState<number>(0);
   // Reset selection cursor whenever the match list shrinks/grows so we
-  // never index out of range.
-  if (completionIdx > 0 && completionIdx >= completions.length) {
-    setCompletionIdx(0);
-  }
+  // never index out of range. Was a setState-during-render bug pre-fix
+  // (triggered React #310 — hook count mismatch under certain edit
+  // sequences); useEffect runs after render so the order is stable.
+  useEffect(() => {
+    if (completionIdx > 0 && completionIdx >= completions.length) {
+      setCompletionIdx(0);
+    }
+  }, [completionIdx, completions.length]);
 
   return (
     <div

@@ -48,3 +48,9 @@ agents/*.local.md
 tmp/
 .tmp/
 .claude/scheduled_tasks.lock
+
+# local git worktrees (parallel branches; never commit)
+.claude/worktrees/
+
+# orphan dashboard package — renamed to packages/studio (PR #96)
+packages/dashboard/

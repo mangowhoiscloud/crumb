@@ -5,7 +5,7 @@
     "ecmaVersion": 2022,
     "sourceType": "module"
   },
-  "plugins": ["@typescript-eslint", "sonarjs"],
+  "plugins": ["@typescript-eslint", "sonarjs", "react-hooks"],
   "extends": [
     "eslint:recommended",
     "plugin:@typescript-eslint/recommended"
@@ -16,7 +16,9 @@
     "@typescript-eslint/explicit-module-boundary-types": "off",
     "sonarjs/cognitive-complexity": ["warn", 20],
     "sonarjs/no-identical-functions": "warn",
-    "sonarjs/no-duplicate-string": ["warn", { "threshold": 5 }]
+    "sonarjs/no-duplicate-string": ["warn", { "threshold": 5 }],
+    "react-hooks/rules-of-hooks": "error",
+    "react-hooks/exhaustive-deps": "warn"
   },
   "overrides": [
     {

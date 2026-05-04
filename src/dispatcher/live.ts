@@ -9,7 +9,7 @@ import { existsSync, createWriteStream, type WriteStream } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
 import type { Effect, SpawnEffect } from '../effects/types.js';
-import type { Actor } from '../protocol/types.js';
+import type { Actor, Provider } from '../protocol/types.js';
 import type { TranscriptWriter } from '../transcript/writer.js';
 import type { AdapterRegistry } from '../adapters/types.js';
 import { runQaCheckEffect } from './qa-runner.js';
@@ -132,6 +132,35 @@ const HARNESS_TO_ADAPTER: Record<Harness, string> = {
   mock: 'mock',
   none: 'mock',
 };
+
+/**
+ * Adapter id → (harness, provider) fallback used when no preset binding
+ * is active for an actor. Without this, ambient sessions (no `--preset`)
+ * landed agent.wake / agent.stop events without harness/provider/model
+ * fields, breaking the studio's Provider Mix + cross-provider banner +
+ * actor health "primary provider" column. Mirrors AGENTS.md §Must:
+ * "Every emitted message sets metadata.harness + metadata.provider +
+ * metadata.model per the active preset binding" — when there's no
+ * preset, the adapter id is the ground truth.
+ */
+function inferBindingFromAdapter(
+  adapterId: string,
+): { harness: Harness; provider: Provider } | null {
+  switch (adapterId) {
+    case 'claude-local':
+      return { harness: 'claude-code', provider: 'anthropic' };
+    case 'codex-local':
+      return { harness: 'codex', provider: 'openai' };
+    case 'gemini-local':
+      return { harness: 'gemini-cli', provider: 'google' };
+    case 'gemini-sdk':
+      return { harness: 'gemini-sdk', provider: 'google' };
+    case 'mock':
+      return { harness: 'mock', provider: 'none' };
+    default:
+      return null;
+  }
+}
 
 export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<void> {
   switch (effect.type) {
@@ -278,6 +307,9 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
       // `agent.wake`, the waterfall reducer simply overwrites this one (newer
       // wakeId wins), which is fine — span ends at first `agent.stop` either
       // way. Marked deterministic so anti-deception/verifier ignore it.
+      const fallbackBinding = inferBindingFromAdapter(adapterId);
+      const wakeHarness = binding?.harness ?? fallbackBinding?.harness;
+      const wakeProvider = binding?.provider ?? fallbackBinding?.provider;
       await deps.writer.append({
         session_id: deps.sessionId,
         from: effect.actor,
@@ -286,8 +318,8 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
         metadata: {
           deterministic: true,
           tool: 'dispatch-auto-wake@v1',
-          ...(binding?.harness ? { harness: binding.harness } : {}),
-          ...(binding?.provider ? { provider: binding.provider } : {}),
+          ...(wakeHarness ? { harness: wakeHarness } : {}),
+          ...(wakeProvider ? { provider: wakeProvider } : {}),
           ...(binding?.model ? { model: binding.model } : {}),
           // v0.5 PR-Inbox-Console — Tier 3 stamp. The first event of a spawn
           // carries the drained user.* ids so the inbox panel can fold this
@@ -621,8 +653,11 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
       // fields and the Detail tag pills + cross-provider banner went blank
       // for non-claude actors. binding lookup matches the spawn-start path
       // (line 121) so the values are identical to what auto-wake stamped.
-      if (binding?.harness) stopMetadata.harness = binding.harness;
-      if (binding?.provider) stopMetadata.provider = binding.provider;
+      const stopFallback = inferBindingFromAdapter(adapterId);
+      const stopHarness = binding?.harness ?? stopFallback?.harness;
+      const stopProvider = binding?.provider ?? stopFallback?.provider;
+      if (stopHarness) stopMetadata.harness = stopHarness;
+      if (stopProvider) stopMetadata.provider = stopProvider;
       // Prefer adapter-reported model (real model used) over binding.model
       // (declared model). usage.model already wins above when adapter knows;
       // fall back to binding.model so codex/gemini sessions aren't blank.

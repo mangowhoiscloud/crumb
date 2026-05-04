@@ -5,6 +5,23 @@
 [![CI](https://github.com/mangowhoiscloud/crumb/actions/workflows/ci.yml/badge.svg)](https://github.com/mangowhoiscloud/crumb/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
+## 데모 — 개발사 + 라이브 시연
+
+Crumb + Crumb Studio 의 설계 발전 과정과 실제 세션 walkthrough.
+
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=WbGNpE9TClI">
+    <img src="https://img.youtube.com/vi/WbGNpE9TClI/maxresdefault.jpg" alt="Crumb + Crumb Studio — 개발사 + 라이브 데모" width="640">
+  </a>
+</p>
+
+<details>
+<summary>iframe (지원 플랫폼에서 인라인 재생)</summary>
+
+<iframe width="640" height="360" src="https://www.youtube.com/embed/WbGNpE9TClI" title="Crumb + Crumb Studio — 개발사 + 라이브 데모" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
+
+</details>
+
 ## 이름의 의미
 
 **Crumb = 베이글 부스러기** — 베이글코드 brand motif + **breadcrumb pattern** (LLM agent 표준 path tracing / error steering, Hansel & Gretel metaphor) + transcript.jsonl 에 남는 에이전트 의사결정의 trail. 3중 의미.
