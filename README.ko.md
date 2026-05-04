@@ -28,7 +28,11 @@ Crumb + Crumb Studio 의 설계 발전 과정과 실제 세션 라이브 walkthr
 
 ## 이름의 의미
 
-**Crumb = 베이글 부스러기** — 채용 회사의 brand motif + **breadcrumb pattern** (LLM agent 표준 path tracing / error steering, Hansel & Gretel metaphor) + transcript.jsonl 에 남는 에이전트 의사결정의 trail. 3중 의미.
+Crumb 이라는 이름은 한 가지 개발 패턴에 대한 오마주에서 출발합니다. LLM 위에 시스템을 쌓아 올릴 때, 로그와 이벤트 스키마, 그리고 도구 description 은 모델이 곧 결정할 다음 Action 을 조용히 인도합니다 — 모델은 자신이 남긴 부스러기를 따라가며 다음 발걸음을 고르고, 그 작은 흔적들이 모여 결국 하나의 경로가 됩니다. 이 패턴이 이름의 첫 출처입니다.
+
+여기에 한 겹의 메타포를 더 얹었습니다. 숲에서 길을 잃지 않으려 빵 부스러기를 흘려두던 두 아이, *Hansel & Gretel* — 그 이미지는 한 줄 한 줄의 transcript 가 다음 actor 의 발판이 되는 본 시스템의 형태와 자연스럽게 겹쳐집니다. 35 종의 kind 와 8 명의 actor 가 `transcript.jsonl` 위에 차곡차곡 부스러기를 떨어뜨리고, 그 위에서 다음 spawn 의 sandwich 가 조립됩니다.
+
+이름 하나가, 이 에이전트 시스템이 어떤 모양으로 구성되는지에 관한 힌트를 함께 전해 주기를 바랐습니다.
 
 ## 핵심 메시지
 

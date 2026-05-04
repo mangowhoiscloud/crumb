@@ -11,6 +11,14 @@
 
 Built for an AI Developer recruitment task at a casual-game studio (deadline 2026-05-03 23:59 KST). 한국어 문서: [README.ko.md](./README.ko.md).
 
+## Why "Crumb"
+
+The name owes itself to a quiet development pattern that shapes most systems built on top of an LLM. Logs, event schemas, and tool descriptions guide the model's next Action — the model walks forward by following its own breadcrumbs, and the small traces it leaves behind eventually compose a path. That pattern is where the name begins.
+
+A second layer comes from the *Hansel & Gretel* metaphor: two children who scattered breadcrumbs through the forest so they would not lose their way. The image fits this harness naturally, where every line of the transcript becomes a stepping stone for the next actor. Thirty-five event kinds and eight actors leave their crumbs across `transcript.jsonl`, and each next spawn's sandwich is assembled on top of that trail.
+
+The hope is that the name itself carries a hint about how the agent system is constructed.
+
 ## 개발 과정과 라이브 시연
 
 Crumb + Crumb Studio 의 design evolution + 실제 세션 라이브 walkthrough.
