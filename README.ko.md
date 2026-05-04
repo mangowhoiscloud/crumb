@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/crumb-logo.png" alt="Crumb 로고 — 베이글 부스러기 마스코트와 CRUMB 워드마크" width="520">
+</p>
+
 # Crumb
 
 > 캐주얼 게임 prototype 을 위한 멀티 에이전트 실행 하네스. 한 줄 피치 → multi-host AI 코딩 에이전트가 Planner → Builder → deterministic QA check → Verifier (CourtEval) 로 협업, 사용자는 자연어로 언제든 개입.
@@ -5,20 +9,20 @@
 [![CI](https://github.com/mangowhoiscloud/crumb/actions/workflows/ci.yml/badge.svg)](https://github.com/mangowhoiscloud/crumb/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-## 데모 — 개발사 + 라이브 시연
+## 개발 과정과 라이브 시연
 
-Crumb + Crumb Studio 의 설계 발전 과정과 실제 세션 walkthrough.
+Crumb + Crumb Studio 의 설계 발전 과정과 실제 세션 라이브 walkthrough.
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=WbGNpE9TClI">
-    <img src="https://img.youtube.com/vi/WbGNpE9TClI/maxresdefault.jpg" alt="Crumb + Crumb Studio — 개발사 + 라이브 데모" width="640">
+    <img src="https://img.youtube.com/vi/WbGNpE9TClI/maxresdefault.jpg" alt="Crumb + Crumb Studio — 개발 과정과 라이브 시연" width="640">
   </a>
 </p>
 
 <details>
 <summary>iframe (지원 플랫폼에서 인라인 재생)</summary>
 
-<iframe width="640" height="360" src="https://www.youtube.com/embed/WbGNpE9TClI" title="Crumb + Crumb Studio — 개발사 + 라이브 데모" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
+<iframe width="640" height="360" src="https://www.youtube.com/embed/WbGNpE9TClI" title="Crumb + Crumb Studio — 개발 과정과 라이브 시연" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
 
 </details>
 

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/crumb-logo.png" alt="Crumb logo — bagel-bread mascot with the wordmark CRUMB" width="520">
+</p>
+
 # Crumb
 
 > Multi-agent execution harness for casual game prototyping. Pitch a game in one line; AI coding agents (Claude Code / Codex / Gemini CLI) collaborate through Planner → Builder → deterministic QA → Verifier; you watch, intervene, release. Every step is a replay-deterministic transcript.
@@ -7,20 +11,20 @@
 
 Built for an AI Developer recruitment task at a casual-game studio (deadline 2026-05-03 23:59 KST). 한국어 문서: [README.ko.md](./README.ko.md).
 
-## Demo — development journey + live walkthrough
+## 개발 과정과 라이브 시연
 
-Covers Crumb + Crumb Studio's design evolution and a live session walkthrough.
+Crumb + Crumb Studio 의 design evolution + 실제 세션 라이브 walkthrough.
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=WbGNpE9TClI">
-    <img src="https://img.youtube.com/vi/WbGNpE9TClI/maxresdefault.jpg" alt="Crumb + Crumb Studio — development journey + live demo" width="640">
+    <img src="https://img.youtube.com/vi/WbGNpE9TClI/maxresdefault.jpg" alt="Crumb + Crumb Studio — 개발 과정과 라이브 시연" width="640">
   </a>
 </p>
 
 <details>
-<summary>Embed (renders on platforms that allow iframes)</summary>
+<summary>Embed (iframe 지원 플랫폼에서 인라인 재생)</summary>
 
-<iframe width="640" height="360" src="https://www.youtube.com/embed/WbGNpE9TClI" title="Crumb + Crumb Studio — development journey + live demo" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
+<iframe width="640" height="360" src="https://www.youtube.com/embed/WbGNpE9TClI" title="Crumb + Crumb Studio — 개발 과정과 라이브 시연" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
 
 </details>
 
