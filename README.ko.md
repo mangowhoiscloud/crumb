@@ -30,7 +30,7 @@ Crumb + Crumb Studio 의 설계 발전 과정과 실제 세션 라이브 walkthr
 
 Crumb 이라는 이름은 한 가지 개발 패턴에 대한 오마주에서 출발합니다. LLM 위에 시스템을 쌓아 올릴 때, 로그와 이벤트 스키마, 그리고 도구 description 은 모델이 곧 결정할 다음 Action 을 조용히 인도합니다 — 모델은 자신이 남긴 부스러기를 따라가며 다음 발걸음을 고르고, 그 작은 흔적들이 모여 결국 하나의 경로가 됩니다. 이 패턴이 이름의 첫 출처입니다.
 
-여기에 한 겹의 메타포를 더 얹었습니다. 숲에서 길을 잃지 않으려 빵 부스러기를 흘려두던 두 아이, *Hansel & Gretel* — 그 이미지는 한 줄 한 줄의 transcript 가 다음 actor 의 발판이 되는 본 시스템의 형태와 자연스럽게 겹쳐집니다. 35 종의 kind 와 8 명의 actor 가 `transcript.jsonl` 위에 차곡차곡 부스러기를 떨어뜨리고, 그 위에서 다음 spawn 의 sandwich 가 조립됩니다.
+이러한 개발 방식은 자연스럽게 한 가지 메타포로 이어집니다. 숲에서 길을 잃지 않으려 빵 부스러기를 흘려두던 두 아이, *Hansel & Gretel* — 그 이미지는 한 줄 한 줄의 transcript 가 다음 actor 의 발판이 되는 본 시스템의 형태와 거의 그대로 겹칩니다. 35 종의 kind 와 8 명의 actor 가 `transcript.jsonl` 위에 차곡차곡 부스러기를 떨어뜨리고, 그 위에서 다음 spawn 의 sandwich 가 조립됩니다.
 
 이름 하나가, 이 에이전트 시스템이 어떤 모양으로 구성되는지에 관한 힌트를 함께 전해 주기를 바랐습니다.
 
@@ -310,21 +310,79 @@ actor 별 `(harness × provider × model)` 결정은 **사용자가** 선택. Cr
 
 Preset 파일: `.crumb/presets/*.toml`. **Cross-provider 는 별도 flag 가 아닌 preset 의 한 사용 사례**.
 
-## 결정의 근거
+## Frontier 레퍼런스
 
-모든 architecture 결정이 2026 frontier 1차 사료에 backed:
+모든 설계 결정은 특정 frontier 사료에 1:1 매핑됩니다. 아래 매트릭스는 Crumb 의 한 design point 에서 그것을 정당화하는 논문 / OSS / 케이스 스터디로 가는 일방향 티켓입니다. 전체 인용 chain 은 wiki 가 보관하며, 우측 컬럼의 링크가 canonical synthesis 또는 reference 페이지로 이어집니다.
 
-- **Multi-host × 3-tuple actor binding** — Claude Code / Codex / Gemini / OpenCode CLI 의 2026-04 convergence (7 공통 primitive). → [wiki/references/bagelcode-frontier-cli-convergence-2026.md](./wiki/references/bagelcode-frontier-cli-convergence-2026.md)
-- **5-actor split (builder ⫶ verifier)** — actor-level provider boundary 가 진짜 cross-assemble 의 전제 (sandwich-internal step boundary 부족). → [wiki/concepts/bagelcode-verifier-isolation-matrix.md](./wiki/concepts/bagelcode-verifier-isolation-matrix.md) (20 사료 × 4 차원)
-- **3-layer scoring** — CourtEval ACL 2025 + G-Eval + position-bias IJCNLP 2025 + self-bias NeurIPS 2024 + multi-judge consensus 97-98% F1. → [wiki/references/bagelcode-llm-judge-frontier-2026.md](./wiki/references/bagelcode-llm-judge-frontier-2026.md)
-- **Verifier 직전 deterministic qa_check** — Karpathy P4 anti-deception ratchet + obra/superpowers TDD Iron Law (89K stars). dispatcher 가 ground truth 를 만들면 LLM judge 가 D2 (exec) 거짓말 못 함.
-- **Hub-Ledger-Spoke 토폴로지** — Lanham 2026-04 (centralized 4.4× error containment vs independent 17.2× amp).
-- **Short relay** — MIT 결정 이론 (5-stage relay → 22.5% accuracy 회귀).
-- **Subprocess injection** — Karpathy LLM.txt + AGENTS.md (Linux Foundation 표준), 에이전트 identity 통제 가능.
-- **OTel GenAI alias** — Datadog/Vertex/Anthropic Console/Phoenix/Langfuse export-ready.
-- **사용자 통제 preset** — Anthropic 2026-03 "wrong tradeoff" 자인. `provider × harness × model` 결정은 사용자.
+| Crumb design point | Frontier 출처 | Wiki page |
+|---|---|---|
+| Multi-host × `(harness × provider × model)` 3-tuple | Claude Code / Codex / Gemini / OpenCode CLI 의 2026-04 convergence (7 공통 primitive) | [references/bagelcode-frontier-cli-convergence-2026.md](./wiki/references/bagelcode-frontier-cli-convergence-2026.md) |
+| Actor split (builder ⫶ verifier) | 20 사료 × 4 차원 isolation matrix; 진짜 cross-assemble 의 전제는 actor-level boundary | [concepts/bagelcode-verifier-isolation-matrix.md](./wiki/concepts/bagelcode-verifier-isolation-matrix.md) |
+| 3-layer scoring (verifier-llm / qa-check-effect / reducer-auto) | CourtEval ACL 2025 + G-Eval + position-bias IJCNLP 2025 + self-bias NeurIPS 2024 + multi-judge consensus 97–98% F1 | [references/bagelcode-llm-judge-frontier-2026.md](./wiki/references/bagelcode-llm-judge-frontier-2026.md) |
+| Verifier 직전 deterministic `qa_check` (pre-verifier LLM scoring 거부) | DeepSeek-R1 (PRM saturation → rule-based reward), Cognition multi-agent debate retreat, Eisenstein 2024 Goodhart-on-LLM-judge | [synthesis/bagelcode-pre-verifier-no-scoring-frontier-2026-05-03.md](./wiki/synthesis/bagelcode-pre-verifier-no-scoring-frontier-2026-05-03.md) |
+| Hub-Ledger-Spoke 토폴로지 (single coordinator + spoke) | Lanham 2026-04: centralized 4.4× error containment vs independent 17.2× amp | [concepts/bagelcode-orchestration-topology.md](./wiki/concepts/bagelcode-orchestration-topology.md) |
+| 3 surface 사용자 개입 (TUI 슬래시 / `inbox.txt` / JSON event) | LangGraph `Command(goto/update={...})` + AutoGen UserProxy + Codex `APPEND_SYSTEM.md` (12-system survey) | [synthesis/bagelcode-user-intervention-frontier-2026-05-02.md](./wiki/synthesis/bagelcode-user-intervention-frontier-2026-05-02.md) |
+| Subprocess injection (CLAUDE.md auto-load 회피) | Karpathy LLM.txt + AGENTS.md (Linux Foundation Agentic AI Foundation 표준) | [synthesis/bagelcode-identity-files-decomposition-2026-05-02.md](./wiki/synthesis/bagelcode-identity-files-decomposition-2026-05-02.md) |
+| OTel GenAI semantic conventions | Datadog APM / Vertex / Anthropic Console / Phoenix / Langfuse export 호환 | [references/bagelcode-observability-frontier-2026.md](./wiki/references/bagelcode-observability-frontier-2026.md) |
+| Verifier hard input isolation (judge-input.jsonl 번들) | Anthropic 2026 Hybrid Normalization — prompt-only mitigation ≈ 50%, file-level enforcement 으로 보강 | [synthesis/bagelcode-verifier-context-isolation-2026-05-03.md](./wiki/synthesis/bagelcode-verifier-context-isolation-2026-05-03.md) |
+| pass@N 거부 | DeepSeek-R1 + outcome-level deterministic AC8 이 multi-sample gate 역할 | [synthesis/bagelcode-no-pass-n-decision-2026-05-03.md](./wiki/synthesis/bagelcode-no-pass-n-decision-2026-05-03.md) |
+| 사용자 통제 preset (강제 default 금지) | Anthropic 2026-03 "wrong tradeoff" 자인 — `provider × harness × model` 은 사용자 결정 | [synthesis/bagelcode-paperclip-vs-alternatives.md](./wiki/synthesis/bagelcode-paperclip-vs-alternatives.md) |
+| CourtEval inline 4-step (Grader → Critic → Defender → Re-grader) | ACL 2025 paper, judge-bias 완화 | [references/bagelcode-llm-judge-frontier-2026.md](./wiki/references/bagelcode-llm-judge-frontier-2026.md) |
+| Multi-agent communication protocol (transcript-as-SOT) | TradingAgents (arXiv 2412.20138) | [references/bagelcode-tradingagents-paper.md](./wiki/references/bagelcode-tradingagents-paper.md) |
 
-자세한 인용 chain: [wiki/synthesis/bagelcode-frontier-rationale-5-claims.md](./wiki/synthesis/bagelcode-frontier-rationale-5-claims.md), [wiki/synthesis/bagelcode-host-harness-decision.md](./wiki/synthesis/bagelcode-host-harness-decision.md).
+README 전 statement 별 인용은 [synthesis/bagelcode-frontier-rationale-5-claims.md](./wiki/synthesis/bagelcode-frontier-rationale-5-claims.md) 가 한 번에 펼쳐 보여줍니다.
+
+## 결정 타임라인
+
+3 일 동안 일어난 lock 들을 시간순으로 정리한 매트릭스. 우측 컬럼은 그 결정이 검토된 대안과 함께 어떻게 잠겼는지 기록한 synthesis 페이지로 이어집니다.
+
+| Phase | 날짜 | Lock | Wiki page |
+|---|---|---|---|
+| **1 — 방향** | 2026-05-01 | 커스텀 transcript JSONL + reducer 채택 (Paperclip / LangGraph / CrewAI / Mastra 5-안 비교) | [synthesis/bagelcode-paperclip-vs-alternatives.md](./wiki/synthesis/bagelcode-paperclip-vs-alternatives.md) |
+| 1 | 2026-05-01 | PDCA 거부 → Hierarchical Hybrid (Hub-Ledger-Spoke) | [concepts/bagelcode-orchestration-topology.md](./wiki/concepts/bagelcode-orchestration-topology.md) |
+| 1 | 2026-05-01 | 이름 — bagel crumb + breadcrumb pattern + transcript trail (3 중 메타포) | [synthesis/bagelcode-naming-crumb.md](./wiki/synthesis/bagelcode-naming-crumb.md) |
+| 1 | 2026-05-01 | F1–F5 fault 분류 + 3-tier caching 전략 lock | [concepts/bagelcode-fault-tolerance-design.md](./wiki/concepts/bagelcode-fault-tolerance-design.md) · [concepts/bagelcode-caching-strategy.md](./wiki/concepts/bagelcode-caching-strategy.md) |
+| **2 — Architecture lock** | 2026-05-02 | Hybrid host harness — Claude Code skill (default) + headless `crumb run` | [synthesis/bagelcode-host-harness-decision.md](./wiki/synthesis/bagelcode-host-harness-decision.md) |
+| 2 | 2026-05-02 | 5 actor 고정; Engineering Lead → builder + verifier actor split | [synthesis/bagelcode-agents-fixed.md](./wiki/synthesis/bagelcode-agents-fixed.md) |
+| 2 | 2026-05-02 | Identity files — AGENTS.md + CLAUDE.md + GEMINI.md 분해 (universal + host-specific) | [synthesis/bagelcode-identity-files-decomposition-2026-05-02.md](./wiki/synthesis/bagelcode-identity-files-decomposition-2026-05-02.md) |
+| 2 | 2026-05-02 | 3-surface NL intervention (TUI / inbox / JSON) — frontier 12-system survey synthesis | [synthesis/bagelcode-user-intervention-frontier-2026-05-02.md](./wiki/synthesis/bagelcode-user-intervention-frontier-2026-05-02.md) |
+| 2 | 2026-05-02 | Verifier isolation matrix (13 사료 × 2 차원) → actor-level cross-provider opt-in | [concepts/bagelcode-verifier-isolation-matrix.md](./wiki/concepts/bagelcode-verifier-isolation-matrix.md) |
+| 2 | 2026-05-02 | System architecture v0.1 — multi-host × 3-tuple + 3-layer scoring | [concepts/bagelcode-system-architecture-v0.1.md](./wiki/concepts/bagelcode-system-architecture-v0.1.md) |
+| **3 — Frontier alignment + pruning** | 2026-05-03 | Pre-verifier LLM scoring 거부 — `qa_check` 가 ratchet 자리 | [synthesis/bagelcode-pre-verifier-no-scoring-frontier-2026-05-03.md](./wiki/synthesis/bagelcode-pre-verifier-no-scoring-frontier-2026-05-03.md) |
+| 3 | 2026-05-03 | pass@N 거부 — deterministic ground truth × 4 layer + single-shot CourtEval + Reflexion respawn | [synthesis/bagelcode-no-pass-n-decision-2026-05-03.md](./wiki/synthesis/bagelcode-no-pass-n-decision-2026-05-03.md) |
+| 3 | 2026-05-03 | Verifier hard isolation — judge-input.jsonl 번들, prompt-only 폐기 | [synthesis/bagelcode-verifier-context-isolation-2026-05-03.md](./wiki/synthesis/bagelcode-verifier-context-isolation-2026-05-03.md) |
+| 3 | 2026-05-03 | Same-provider 수치적 self-bias discount (D1 −0.5 when `cross_provider=false`) | [synthesis/bagelcode-same-provider-discount-2026-05-03.md](./wiki/synthesis/bagelcode-same-provider-discount-2026-05-03.md) |
+| 3 | 2026-05-03 | 4×4 genre × persistence profile matrix; default `casual-portrait` × `local-only` | [synthesis/bagelcode-genre-profile-decision-2026-05-03.md](./wiki/synthesis/bagelcode-genre-profile-decision-2026-05-03.md) |
+| 3 | 2026-05-03 | Pipeline pruning — 9 schema kind 제거 + reducer 라우팅 단순화 | [synthesis/bagelcode-pipeline-pruning-handoff-2026-05-03.md](./wiki/synthesis/bagelcode-pipeline-pruning-handoff-2026-05-03.md) |
+| 3 | 2026-05-03 | Studio big-bang — vanilla JS → React + dockview 마이그레이션 | [synthesis/bagelcode-studio-big-bang-update-2026-05-03.md](./wiki/synthesis/bagelcode-studio-big-bang-update-2026-05-03.md) |
+| 3 | 2026-05-03 | Studio Datadog-grade redesign — new-session form + pipeline visualization spec | [synthesis/bagelcode-studio-datadog-grade-redesign-2026-05-03.md](./wiki/synthesis/bagelcode-studio-datadog-grade-redesign-2026-05-03.md) |
+| 3 | 2026-05-03 | System architecture v0.4 — AC predicates + judge-input isolation + self-bias discount 통합 | [concepts/bagelcode-system-architecture-v0.4.md](./wiki/concepts/bagelcode-system-architecture-v0.4.md) |
+
+## Wiki 사용법
+
+`wiki/` 는 Karpathy 스타일의 compiled knowledge base 입니다 — 한 번 distill 한 뒤 keep current. 모든 페이지는 YAML frontmatter 와 Obsidian 호환 `[[wikilinks]]` 를 갖고 있고, 첫 독자에게 의미 있는 카테고리는 다음 다섯 개입니다.
+
+| 디렉토리 | 용도 | 언제 읽으면 좋은가 |
+|---|---|---|
+| `concepts/` | 시스템 아키텍처, 스키마 spec, 멘탈 모델 | "Crumb 가 어떻게 만들어졌는가" 의 canonical 답이 필요할 때 |
+| `synthesis/` | 결정 페이지 — 대안 비교, lock 기록, rationale 인용 | 특정 결정이 *왜* 그렇게 잠겼는지 (그리고 무엇이 거부됐는지) 확인할 때 |
+| `references/` | 단일 사료 요약 (논문 / OSS / CLI doc / 케이스 스터디) | 한 design point 의 frontier 1차 사료가 필요할 때 |
+| `findings/` | 실증 조사 (벤치 / 실 세션 evidence) | 구체적인 숫자나 측정된 행동을 보고 싶을 때 |
+| `diagrams/` | Mermaid + .mmd 소스 | 다이어그램을 렌더링하거나 remix 하고 싶을 때 |
+
+**읽기 primitive — 가장 가벼운 것부터 escalate:**
+
+1. `wiki/index.md` (있다면) — 카테고리별 한 줄 요약
+2. 페이지 frontmatter 의 `summary:` 필드 — 1–2 문장 미리보기
+3. `grep -A 10 -B 2 "<term>" wiki/**/*.md` — 특정 claim 을 주변 컨텍스트와 함께
+4. 전체 Read 는 위 셋이 답을 못 줄 때만
+
+200 페이지 vault 는 full-vault scan 으로 버틸 수 없습니다 — 위 primitive 가 wiki 의 scaling 방식입니다. 같은 가이드는 [.skills/llm-wiki/SKILL.md](./.skills/llm-wiki/SKILL.md) 에도 (gitignored — maintainer runtime).
+
+**가장 ROI 높은 두 진입점:**
+
+1. [concepts/bagelcode-system-architecture-v0.1.md](./wiki/concepts/bagelcode-system-architecture-v0.1.md) — canonical v0.1 스펙
+2. [synthesis/bagelcode-frontier-rationale-5-claims.md](./wiki/synthesis/bagelcode-frontier-rationale-5-claims.md) — 모든 README claim 을 frontier 사료로 cite
 
 ## 산출물
 

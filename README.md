@@ -15,7 +15,7 @@ Built for an AI Developer recruitment task at a casual-game studio (deadline 202
 
 The name owes itself to a quiet development pattern that shapes most systems built on top of an LLM. Logs, event schemas, and tool descriptions guide the model's next Action — the model walks forward by following its own breadcrumbs, and the small traces it leaves behind eventually compose a path. That pattern is where the name begins.
 
-A second layer comes from the *Hansel & Gretel* metaphor: two children who scattered breadcrumbs through the forest so they would not lose their way. The image fits this harness naturally, where every line of the transcript becomes a stepping stone for the next actor. Thirty-five event kinds and eight actors leave their crumbs across `transcript.jsonl`, and each next spawn's sandwich is assembled on top of that trail.
+This way of building leads naturally to a second image. The *Hansel & Gretel* metaphor — two children who scattered breadcrumbs through the forest so they would not lose their way — overlaps almost exactly with the shape of this harness, where every line of the transcript becomes a stepping stone for the next actor. Thirty-five event kinds and eight actors leave their crumbs across `transcript.jsonl`, and each next spawn's sandwich is assembled on top of that trail.
 
 The hope is that the name itself carries a hint about how the agent system is constructed.
 
@@ -391,20 +391,79 @@ After that, every `crumb run` from any clone of the same repo writes to the same
 
 ---
 
-## Why these decisions?
+## Frontier references
 
-Every architecture choice traces to 2026 frontier research:
+Every architectural choice maps to a specific frontier source. The matrix below is a one-way ticket from a Crumb design point to the paper / OSS / case study that justifies it. The full citation chain lives in the wiki — links in the right column resolve to the canonical synthesis or reference page.
 
-- **Multi-host × 3-tuple actor binding** — Claude Code / Codex / Gemini / OpenCode CLI convergence on 7 common primitives. → [wiki/references/bagelcode-frontier-cli-convergence-2026.md](./wiki/references/bagelcode-frontier-cli-convergence-2026.md)
-- **Actor split (builder ⫶ verifier)** — actor-level provider boundary required for true cross-assemble. → [wiki/concepts/bagelcode-verifier-isolation-matrix.md](./wiki/concepts/bagelcode-verifier-isolation-matrix.md)
-- **3-layer scoring** — CourtEval ACL 2025 + G-Eval + position-bias IJCNLP 2025 + self-bias NeurIPS 2024 + multi-judge consensus 97-98% F1. → [wiki/references/bagelcode-llm-judge-frontier-2026.md](./wiki/references/bagelcode-llm-judge-frontier-2026.md)
-- **Deterministic qa_check before verifier** — Karpathy P4 anti-deception ratchet + obra/superpowers TDD Iron Law. LLM judge can't fake D2 (exec) when the dispatcher produces ground truth.
-- **Hub-Ledger-Spoke topology** — Lanham 2026-04 (centralized 4.4× error containment vs independent 17.2× amplification).
-- **Subprocess injection over CLAUDE.md auto-load** — Karpathy LLM.txt + AGENTS.md (Linux Foundation standard).
-- **OTel GenAI alias** — Datadog / Vertex / Anthropic Console / Phoenix / Langfuse export-ready.
-- **User-controlled preset** — Anthropic 2026-03 "wrong tradeoff": `provider × harness × model` is yours to pick.
+| Crumb design point | Frontier source | Wiki page |
+|---|---|---|
+| Multi-host × `(harness × provider × model)` 3-tuple | Claude Code / Codex / Gemini / OpenCode CLI convergence on 7 common primitives (2026-04) | [references/bagelcode-frontier-cli-convergence-2026.md](./wiki/references/bagelcode-frontier-cli-convergence-2026.md) |
+| Actor split (builder ⫶ verifier) | 20-source × 4-dim isolation matrix; actor-level boundary needed for true cross-assemble | [concepts/bagelcode-verifier-isolation-matrix.md](./wiki/concepts/bagelcode-verifier-isolation-matrix.md) |
+| 3-layer scoring (verifier-llm / qa-check-effect / reducer-auto) | CourtEval ACL 2025 + G-Eval + position-bias IJCNLP 2025 + self-bias NeurIPS 2024 + multi-judge consensus 97–98% F1 | [references/bagelcode-llm-judge-frontier-2026.md](./wiki/references/bagelcode-llm-judge-frontier-2026.md) |
+| Deterministic `qa_check` *before* the verifier (no pre-verifier LLM scoring) | DeepSeek-R1 (PRM saturation → rule-based reward), Cognition retreat from multi-agent debate, Eisenstein 2024 Goodhart-on-LLM-judge | [synthesis/bagelcode-pre-verifier-no-scoring-frontier-2026-05-03.md](./wiki/synthesis/bagelcode-pre-verifier-no-scoring-frontier-2026-05-03.md) |
+| Hub-Ledger-Spoke topology (single coordinator + spoke actors) | Lanham 2026-04: centralized 4.4× error containment vs independent 17.2× amplification | [concepts/bagelcode-orchestration-topology.md](./wiki/concepts/bagelcode-orchestration-topology.md) |
+| 3-surface user intervention (TUI slash bar / `inbox.txt` / JSON event) | LangGraph `Command(goto/update={...})` + AutoGen UserProxy + Codex `APPEND_SYSTEM.md` (12-system survey) | [synthesis/bagelcode-user-intervention-frontier-2026-05-02.md](./wiki/synthesis/bagelcode-user-intervention-frontier-2026-05-02.md) |
+| Subprocess injection over CLAUDE.md auto-load | Karpathy LLM.txt + AGENTS.md (Linux Foundation Agentic AI Foundation standard) | [synthesis/bagelcode-identity-files-decomposition-2026-05-02.md](./wiki/synthesis/bagelcode-identity-files-decomposition-2026-05-02.md) |
+| OTel GenAI semantic conventions | Datadog APM / Vertex / Anthropic Console / Phoenix / Langfuse export readiness | [references/bagelcode-observability-frontier-2026.md](./wiki/references/bagelcode-observability-frontier-2026.md) |
+| Verifier hard input isolation (judge-input.jsonl bundle) | Anthropic 2026 Hybrid Normalization — prompt-only mitigation ≈ 50%, file-level enforcement closes the gap | [synthesis/bagelcode-verifier-context-isolation-2026-05-03.md](./wiki/synthesis/bagelcode-verifier-context-isolation-2026-05-03.md) |
+| pass@N rejected | DeepSeek-R1 + outcome-level deterministic AC8 already serves as the multi-sample gate | [synthesis/bagelcode-no-pass-n-decision-2026-05-03.md](./wiki/synthesis/bagelcode-no-pass-n-decision-2026-05-03.md) |
+| User-controlled preset (no forced default) | Anthropic 2026-03 "wrong tradeoff": `provider × harness × model` belongs to the user | [synthesis/bagelcode-paperclip-vs-alternatives.md](./wiki/synthesis/bagelcode-paperclip-vs-alternatives.md) |
+| CourtEval inline 4-step (Grader → Critic → Defender → Re-grader) | ACL 2025 paper, judge-bias mitigation | [references/bagelcode-llm-judge-frontier-2026.md](./wiki/references/bagelcode-llm-judge-frontier-2026.md) |
+| Multi-agent communication protocol (transcript-as-SOT) | TradingAgents (arXiv 2412.20138) | [references/bagelcode-tradingagents-paper.md](./wiki/references/bagelcode-tradingagents-paper.md) |
 
-See [wiki/synthesis/bagelcode-frontier-rationale-5-claims.md](./wiki/synthesis/bagelcode-frontier-rationale-5-claims.md) and [wiki/synthesis/bagelcode-host-harness-decision.md](./wiki/synthesis/bagelcode-host-harness-decision.md) for full citation chains.
+For the full README-statement-by-statement citation, see [synthesis/bagelcode-frontier-rationale-5-claims.md](./wiki/synthesis/bagelcode-frontier-rationale-5-claims.md).
+
+## Timeline of decisions
+
+The architecture moved fast — three days, three phases. The matrix below is the chronological lock list, with each row pointing to the synthesis page that captures the decision and the alternatives considered.
+
+| Phase | Date | Lock | Wiki page |
+|---|---|---|---|
+| **1 — Direction** | 2026-05-01 | Custom transcript JSONL + reducer over Paperclip / LangGraph / CrewAI / Mastra (5-way comparison) | [synthesis/bagelcode-paperclip-vs-alternatives.md](./wiki/synthesis/bagelcode-paperclip-vs-alternatives.md) |
+| 1 | 2026-05-01 | PDCA rejected → Hierarchical Hybrid (Hub-Ledger-Spoke) | [concepts/bagelcode-orchestration-topology.md](./wiki/concepts/bagelcode-orchestration-topology.md) |
+| 1 | 2026-05-01 | Naming: bagel crumb + breadcrumb pattern + transcript trail (triple metaphor) | [synthesis/bagelcode-naming-crumb.md](./wiki/synthesis/bagelcode-naming-crumb.md) |
+| 1 | 2026-05-01 | F1–F5 fault categories defined; 3-tier caching strategy locked | [concepts/bagelcode-fault-tolerance-design.md](./wiki/concepts/bagelcode-fault-tolerance-design.md) · [concepts/bagelcode-caching-strategy.md](./wiki/concepts/bagelcode-caching-strategy.md) |
+| **2 — Architecture lock** | 2026-05-02 | Hybrid host harness — Claude Code skill (default) + headless `crumb run` | [synthesis/bagelcode-host-harness-decision.md](./wiki/synthesis/bagelcode-host-harness-decision.md) |
+| 2 | 2026-05-02 | 5 actors locked; Engineering Lead → builder + verifier actor split | [synthesis/bagelcode-agents-fixed.md](./wiki/synthesis/bagelcode-agents-fixed.md) |
+| 2 | 2026-05-02 | Identity files — AGENTS.md + CLAUDE.md + GEMINI.md decomposition (universal + host-specific) | [synthesis/bagelcode-identity-files-decomposition-2026-05-02.md](./wiki/synthesis/bagelcode-identity-files-decomposition-2026-05-02.md) |
+| 2 | 2026-05-02 | 3-surface NL intervention (TUI / inbox / JSON event) — frontier 12-system survey synthesis | [synthesis/bagelcode-user-intervention-frontier-2026-05-02.md](./wiki/synthesis/bagelcode-user-intervention-frontier-2026-05-02.md) |
+| 2 | 2026-05-02 | Verifier isolation matrix (13 sources × 2 dims) → actor-level cross-provider opt-in | [concepts/bagelcode-verifier-isolation-matrix.md](./wiki/concepts/bagelcode-verifier-isolation-matrix.md) |
+| 2 | 2026-05-02 | System architecture v0.1 — multi-host × 3-tuple + 3-layer scoring | [concepts/bagelcode-system-architecture-v0.1.md](./wiki/concepts/bagelcode-system-architecture-v0.1.md) |
+| **3 — Frontier alignment + pruning** | 2026-05-03 | Pre-verifier LLM scoring rejected — `qa_check` is the ratchet | [synthesis/bagelcode-pre-verifier-no-scoring-frontier-2026-05-03.md](./wiki/synthesis/bagelcode-pre-verifier-no-scoring-frontier-2026-05-03.md) |
+| 3 | 2026-05-03 | pass@N rejected — deterministic ground truth × 4 layer + single-shot CourtEval + Reflexion respawn | [synthesis/bagelcode-no-pass-n-decision-2026-05-03.md](./wiki/synthesis/bagelcode-no-pass-n-decision-2026-05-03.md) |
+| 3 | 2026-05-03 | Verifier hard isolation — judge-input.jsonl bundle, not prompt-only | [synthesis/bagelcode-verifier-context-isolation-2026-05-03.md](./wiki/synthesis/bagelcode-verifier-context-isolation-2026-05-03.md) |
+| 3 | 2026-05-03 | Same-provider numerical self-bias discount (D1 −0.5 when `cross_provider=false`) | [synthesis/bagelcode-same-provider-discount-2026-05-03.md](./wiki/synthesis/bagelcode-same-provider-discount-2026-05-03.md) |
+| 3 | 2026-05-03 | 4×4 genre × persistence profile matrix; default `casual-portrait` × `local-only` | [synthesis/bagelcode-genre-profile-decision-2026-05-03.md](./wiki/synthesis/bagelcode-genre-profile-decision-2026-05-03.md) |
+| 3 | 2026-05-03 | Pipeline pruning — 9 schema kinds removed; reducer routing simplified | [synthesis/bagelcode-pipeline-pruning-handoff-2026-05-03.md](./wiki/synthesis/bagelcode-pipeline-pruning-handoff-2026-05-03.md) |
+| 3 | 2026-05-03 | Studio big-bang — vanilla JS → React + dockview migration | [synthesis/bagelcode-studio-big-bang-update-2026-05-03.md](./wiki/synthesis/bagelcode-studio-big-bang-update-2026-05-03.md) |
+| 3 | 2026-05-03 | Studio Datadog-grade redesign — new-session form + pipeline visualization spec | [synthesis/bagelcode-studio-datadog-grade-redesign-2026-05-03.md](./wiki/synthesis/bagelcode-studio-datadog-grade-redesign-2026-05-03.md) |
+| 3 | 2026-05-03 | System architecture v0.4 — AC predicates + judge-input isolation + self-bias discount integrated | [concepts/bagelcode-system-architecture-v0.4.md](./wiki/concepts/bagelcode-system-architecture-v0.4.md) |
+
+## How to read the wiki
+
+The `wiki/` directory is a Karpathy-style compiled knowledge base — distilled once, kept current. Each page carries YAML frontmatter and Obsidian-compatible `[[wikilinks]]`. Three categories matter for first-time readers:
+
+| Category | Purpose | When to read |
+|---|---|---|
+| `concepts/` | System architecture, schema specs, mental models | You want the canonical "this is how Crumb is built" answer |
+| `synthesis/` | Cross-cutting decision pages — alternatives compared, lock recorded, rationale cited | You want to know *why* a particular choice was made (and what was rejected) |
+| `references/` | Single-source summaries (a paper, an OSS project, a CLI doc, a case study) | You want the original frontier source behind a Crumb design point |
+| `findings/` | Empirical investigations (benchmarks, real-session evidence) | You want concrete numbers / measured behavior |
+| `diagrams/` | Mermaid + .mmd source for architecture diagrams | You want to render or remix a diagram |
+
+**Read primitives — escalate from cheapest to most expensive:**
+
+1. `wiki/index.md` (when present) for one-line summaries by category
+2. The `summary:` field in a page's frontmatter for a 1–2 sentence preview
+3. `grep -A 10 -B 2 "<term>" wiki/**/*.md` for a specific claim with surrounding context
+4. Full-page `Read` only when the previous primitives can't answer the question
+
+A 200-page vault will not survive full-vault scans — the primitives above are how the wiki scales. The same advice lives in [.skills/llm-wiki/SKILL.md](./.skills/llm-wiki/SKILL.md) (gitignored — the maintainer's runtime).
+
+**Two highest-value entry points:**
+
+1. [concepts/bagelcode-system-architecture-v0.1.md](./wiki/concepts/bagelcode-system-architecture-v0.1.md) — the canonical v0.1 spec
+2. [synthesis/bagelcode-frontier-rationale-5-claims.md](./wiki/synthesis/bagelcode-frontier-rationale-5-claims.md) — every README claim cited back to a frontier source
 
 ---
 
