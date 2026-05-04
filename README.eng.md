@@ -258,44 +258,11 @@ Every command is invoked via `npx crumb …` from the cloned repo (or `npx --pre
 
 ## Architecture (v0.4, one screen)
 
-```
-USER (natural language) ─ goal / intervene ───▶ COORDINATOR (host harness, inline)
-                                                    │ Task tool spawn (depth=1)
-              ┌──────────────────┬─────────┬────────┴─────────┬──────────────────┐
-              ▼                  ▼         ▼                  ▼                  ▼
-        PLANNER LEAD ◀───── RESEARCHER ★              BUILDER ★              VERIFIER ★
-        (2-phase spawn —   (gemini-sdk                (sandwich +            (CourtEval inline
-         A: Socratic +      Gemini 3.1 Pro            5 procedural           4 sub-step:
-         Concept;           native YouTube            skills —               grader → critic →
-         handoff to         URL @ 10fps,              tdd-iron-law,          defender → regrader,
-         researcher;        OR text-only              verification-          reviewer persona).
-         B: Design +        claude-local              before-completion,     judge-input.jsonl
-         Synth, resumes     fallback)                 code-review,           bundle for hard
-         after researcher                             parallel-dispatch,     input isolation (v0.4)
-         handoff)                                     subagent-spawn)
-         · Inline: concept-
-           designer +
-           visual-designer
-           specialists
-         · game-design.md
-           contract (read by
-           4 actors inline)
-              │                  │                       │                       │
-              └──────────────────┴───────────┬───────────┴───────────────────────┘
-                                             │
-                       qa_check effect (★ deterministic, no LLM)
-                       emits kind=qa.result + judge-input.jsonl bundle
-                       (D2 / D6 ground truth + AC8 portability gate +
-                        verifier hard input isolation)
-                                             │
-                                             ▼
-                       transcript.jsonl (35 kinds × 11 fields, append-only,
-                       ULID-sorted, replay-deterministic)
-                                             │
-                                             ▼
-                       control plane (pure reducer + state)
-                       reduce(transcript) → byte-identical replay
-```
+<p align="center">
+  <img src="docs/assets/architecture-pipeline.png" alt="Crumb v0.4 architecture — user → coordinator → planner-lead → researcher → builder → verifier → validator → done. qa_check (rule-based) provides the deterministic ground truth, system absorbs done(budget/error) exits, and validator audit feeds two rollback edges: Critical (verifier → planner-lead) and audit (validator → planner-lead)" width="100%">
+</p>
+
+**How to read the graph**: `user` sends a `goal` to `coordinator` → `planner-lead` emits `spec` → handoff to `researcher` for `evidence` → `planner-lead` resumes for `synth` → `builder` produces `build` → deterministic `qa_check (rule-based)` → `verifier` runs the LLM `verify` (CourtEval 4 sub-step) → `validator` performs `audit` → `done`. Two rollback edges: **Critical** (verifier → planner-lead respec) and **audit** (validator → planner-lead respec). The `system` node consolidates the deterministic `qa.result (rule)` and `done (budget/error)` exits.
 
 - **5 actors** (planner-lead / researcher / builder / verifier / coordinator) + **2 specialists** (planner inline: concept-designer / visual-designer) + **1 contract** (`agents/specialists/game-design.md`, read by 4 actors inline) + **5 procedural skills** (sandwich-loaded)
 - **Multi-host 4 entry**: Claude Code skill / Codex CLI / Gemini CLI / headless `crumb run`

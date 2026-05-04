@@ -251,44 +251,11 @@ echo "/note hold off until I review the spec" >> ~/.crumb/projects/<id>/sessions
 
 ## 아키텍처 (v0.4, 한 화면)
 
-```
-USER (자연어) ─ goal / intervene ───▶ COORDINATOR (host harness 자체, inline)
-                                          │ Task tool spawn (depth=1)
-              ┌──────────────────┬────────┴─────────┬──────────────────┐
-              ▼                  ▼                  ▼                  ▼
-        PLANNER LEAD ◀───── RESEARCHER ★         BUILDER ★         VERIFIER ★
-        (2-phase spawn —   (gemini-sdk           (sandwich +        (CourtEval inline
-         A: Socratic +      Gemini 3.1 Pro       5 procedural       4 sub-step:
-         Concept;           native YouTube       skills —           grader → critic →
-         handoff to         URL @ 10fps,         tdd-iron-law,      defender → regrader,
-         researcher;        OR text-only         verification-      reviewer 페르소나).
-         B: Design +        claude-local         before-completion, judge-input.jsonl
-         Synth, resume      fallback)            code-review,       번들로 hard input
-         after researcher                        parallel-dispatch, isolation
-         handoff)                                subagent-spawn)    (v0.4)
-         · Inline: concept-
-           designer +
-           visual-designer
-           specialists
-         · game-design.md
-           contract (4 actor
-           inline-read)
-              │                  │                  │                  │
-              └──────────────────┴────────┬─────────┴──────────────────┘
-                                          │
-                       qa_check effect (★ deterministic, no LLM)
-                       emits kind=qa.result + judge-input.jsonl 번들
-                       (D2 / D6 ground truth + AC8 portability gate +
-                        verifier 의 hard input isolation)
-                                          │
-                                          ▼
-                       transcript.jsonl (35 kind × 11 field, append-only,
-                       ULID-sorted, replay-deterministic)
-                                          │
-                                          ▼
-                       control plane (pure reducer + state)
-                       reduce(transcript) → byte-identical 재현
-```
+<p align="center">
+  <img src="docs/assets/architecture-pipeline.png" alt="Crumb v0.4 아키텍처 — user → coordinator → planner-lead → researcher → builder → verifier → validator → done. qa_check (rule-based) 가 결정론 ground truth, system 이 done(budget/error) 으로 합류, validator audit 후 rollback (Critical / audit) 경로 분기" width="100%">
+</p>
+
+**그래프 읽기**: `user` → `coordinator` 가 `goal` 을 받음 → `planner-lead` 가 `spec` 발행 → `researcher` 로 `evidence` handoff → `planner-lead` 가 `synth` 로 resume → `builder` 가 `build` → 결정론 `qa_check (rule-based)` → `verifier` 가 LLM `verify` (CourtEval 4 sub-step) → `validator` 가 `audit` → `done`. 두 종류 rollback 경로: **Critical** (verifier → planner-lead 재spec) 과 **audit** (validator → planner-lead 재spec). 시스템 내부 `system` 노드는 `qa.result (rule)` / `done (budget/error)` deterministic 출구를 통합.
 
 - **5 actor** (planner-lead / researcher / builder / verifier / coordinator) + **2 specialist** (planner inline: concept-designer / visual-designer) + **1 contract** (`agents/specialists/game-design.md`, 4 actor inline-read) + **5 procedural skill** (sandwich-loaded)
 - **Multi-host 4 entry**: Claude Code skill / Codex CLI / Gemini CLI / headless `crumb run`
