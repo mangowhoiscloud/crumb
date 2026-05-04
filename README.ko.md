@@ -143,9 +143,11 @@ npx crumb status <ulid>                           # 진행 상황 + last 10 even
 npx crumb explain <kind>                          # transcript kind schema lookup
 ```
 
-## 라이브 대시보드 (브라우저 콘솔)
+## 라이브 Studio
 
-대시보드는 단일 바이너리 Node HTTP + SSE 서버. **기본 포트 `7321`, `127.0.0.1` 만 바인드** — 새 체크아웃 + 새 브라우저 탭이 macOS / Windows 방화벽 prompt 없이 즉시 동작. Cross-platform (chokidar + WSL/NFS polling fallback, 플랫폼-특화 syscall 0).
+Crumb Studio 는 인터랙션 가능한 관찰 + 개입 surface — **Android Studio** (running build drill-down), **n8n** (mid-flight 워크플로 컨트롤), **Google AI Studio** (라이브 에이전트 + artifact preview), **Upstage Studio** (per-actor lane + scorecard + transcript co-located) 의 계보에 있음. 사용자는 파이프라인 전 진행과정 (Planner → Researcher → Builder → deterministic QA → Verifier), Actor 별 실시간 이벤트 (swimlane chip), 라이브 transcript + per-actor logs, 산출물 미리보기 (`game.html` / `spec.md` / `DESIGN.md` / `tuning.json` 을 sandboxed iframe), scorecard (anti-deception source-of-truth chip 포함) 모두 한 화면에서 확인하고, slash bar (`/approve`, `/veto`, `/pause`, `/redo`, `@actor …`) 로 mid-run 개입 가능 — 모든 액션이 transcript event 로 박혀서 actor 의 다음 spawn 에 그대로 흘러감.
+
+Studio 는 단일 바이너리 Node HTTP + SSE 서버. **기본 포트 `7321`, `127.0.0.1` 만 바인드** — 새 체크아웃 + 새 브라우저 탭이 macOS / Windows 방화벽 prompt 없이 즉시 동작. Cross-platform (chokidar + WSL/NFS polling fallback, 플랫폼-특화 syscall 0).
 
 ```bash
 # `npm run setup` (빠른 시작 단계) 후, 클론된 repo 안에서:
@@ -237,7 +239,7 @@ echo "/note hold off until I review the spec" >> ~/.crumb/projects/<id>/sessions
 | `crumb migrate [--dry-run]` | 레거시 `<cwd>/sessions/` 를 `~/.crumb/projects/<id>/sessions/` 로 이동 |
 | `crumb studio [--port ...] [--bind ...]` | 웹 콘솔 (= `crumb-studio`) |
 | `crumb --version` / `-v` | 패키지 버전 출력 |
-| `npx crumb-studio [--port 7321] [--bind 127.0.0.1] [--no-open]` | 라이브 관측 대시보드 (HTTP + SSE) — 위 "라이브 대시보드" 섹션 참조 |
+| `npx crumb-studio [--port 7321] [--bind 127.0.0.1] [--no-open]` | 라이브 Studio (HTTP + SSE) — 위 "라이브 Studio" 섹션 참조 |
 
 라이프사이클 (클론된 repo 의 npm scripts):
 

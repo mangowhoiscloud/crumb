@@ -30,7 +30,7 @@ Covers Crumb + Crumb Studio's design evolution and a live session walkthrough.
 
 After running two commands you'll have:
 
-1. **A working browser console** at `http://127.0.0.1:7321/` (Crumb Studio) — sidebar with sessions, interactive Pipeline canvas, live transcript feed, sandboxed iframe Output preview, scorecard with anti-deception source attribution.
+1. **A live Studio** at `http://127.0.0.1:7321/` (Crumb Studio) — fully interactive observation + intervention surface, in the lineage of Android Studio / n8n / Google AI Studio / Upstage Studio. Watch the full pipeline progress (Planner → Researcher → Builder → deterministic QA → Verifier), drill into per-actor real-time events on the swimlane, follow the live transcript and per-actor logs, preview the actual artifacts (`game.html` / `spec.md` / `DESIGN.md` / `tuning.json`) inside a sandboxed iframe, see the scorecard with anti-deception source attribution, and intervene mid-run via the slash bar (`/approve`, `/veto`, `/pause`, `/redo`, `@actor …`) — every action lands as a transcript event the agents pick up on their next spawn.
 2. **A first session** that you can spawn with one CLI line — even with zero auth (mock adapter, deterministic in ~1 second).
 3. **A real game** when you're ready: log into Claude Code (Max subscription **strongly recommended** — see below), pitch in natural language, and watch the agents collaborate.
 
@@ -78,9 +78,9 @@ npx crumb replay <session-id>      # the session-id is printed at the top of the
 
 ---
 
-## Live Studio (the browser console)
+## Live Studio
 
-Crumb ships a single-binary Node HTTP + SSE server. Default port `7321`, bound to `127.0.0.1` only — no firewall prompt on macOS / Windows.
+Crumb Studio is the interactive observation + intervention surface — same idea as **Android Studio** (drill-down into a running build), **n8n** (interactive workflow with mid-flight controls), **Google AI Studio** (live agent + artifact preview), **Upstage Studio** (per-actor lane + scorecard + transcript co-located). Single-binary Node HTTP + SSE server. Default port `7321`, bound to `127.0.0.1` only — no firewall prompt on macOS / Windows.
 
 ```bash
 npx crumb-studio                   # http://127.0.0.1:7321/  (auto-opens browser)
