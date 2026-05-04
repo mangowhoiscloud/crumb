@@ -4,7 +4,7 @@
   <img src="docs/assets/crumb-logo.png" alt="Crumb logo — bagel-bread mascot with the wordmark CRUMB" width="520">
 </p>
 
-> Multi-agent execution harness for casual game prototyping. Pitch a game in one line; AI coding agents (Claude Code / Codex / Gemini CLI) collaborate through Planner → Builder → deterministic QA → Verifier; you watch, intervene, release. Every step is a replay-deterministic transcript.
+> A **multi-agent Studio-style harness** for casual game prototyping. Pitch a game in one line; AI coding agents (Claude Code / Codex / Gemini CLI) collaborate through Planner → Builder → deterministic QA → Verifier, while you observe the full pipeline — events, logs, artifacts — in the live Studio and intervene in natural language whenever you want. Every step is a replay-deterministic transcript.
 
 [![CI](https://github.com/mangowhoiscloud/crumb/actions/workflows/ci.yml/badge.svg)](https://github.com/mangowhoiscloud/crumb/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
