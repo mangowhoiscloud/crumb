@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/crumb-logo.png" alt="Crumb 로고 — 베이글 부스러기 마스코트와 CRUMB 워드마크" width="520">
+</p>
+
 # Crumb
 
 > 캐주얼 게임 prototype 을 위한 멀티 에이전트 실행 하네스. 한 줄 피치 → multi-host AI 코딩 에이전트가 Planner → Builder → deterministic QA check → Verifier (CourtEval) 로 협업, 사용자는 자연어로 언제든 개입.
@@ -5,20 +9,20 @@
 [![CI](https://github.com/mangowhoiscloud/crumb/actions/workflows/ci.yml/badge.svg)](https://github.com/mangowhoiscloud/crumb/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-## 데모 — 개발사 + 라이브 시연
+## 개발 과정과 라이브 시연
 
-Crumb + Crumb Studio 의 설계 발전 과정과 실제 세션 walkthrough.
+Crumb + Crumb Studio 의 설계 발전 과정과 실제 세션 라이브 walkthrough.
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=WbGNpE9TClI">
-    <img src="https://img.youtube.com/vi/WbGNpE9TClI/maxresdefault.jpg" alt="Crumb + Crumb Studio — 개발사 + 라이브 데모" width="640">
+    <img src="https://img.youtube.com/vi/WbGNpE9TClI/maxresdefault.jpg" alt="Crumb + Crumb Studio — 개발 과정과 라이브 시연" width="640">
   </a>
 </p>
 
 <details>
 <summary>iframe (지원 플랫폼에서 인라인 재생)</summary>
 
-<iframe width="640" height="360" src="https://www.youtube.com/embed/WbGNpE9TClI" title="Crumb + Crumb Studio — 개발사 + 라이브 데모" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
+<iframe width="640" height="360" src="https://www.youtube.com/embed/WbGNpE9TClI" title="Crumb + Crumb Studio — 개발 과정과 라이브 시연" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
 
 </details>
 
@@ -143,9 +147,11 @@ npx crumb status <ulid>                           # 진행 상황 + last 10 even
 npx crumb explain <kind>                          # transcript kind schema lookup
 ```
 
-## 라이브 대시보드 (브라우저 콘솔)
+## 라이브 Studio
 
-대시보드는 단일 바이너리 Node HTTP + SSE 서버. **기본 포트 `7321`, `127.0.0.1` 만 바인드** — 새 체크아웃 + 새 브라우저 탭이 macOS / Windows 방화벽 prompt 없이 즉시 동작. Cross-platform (chokidar + WSL/NFS polling fallback, 플랫폼-특화 syscall 0).
+Crumb Studio 는 인터랙션 가능한 관찰 + 개입 surface — **Android Studio** (running build drill-down), **n8n** (mid-flight 워크플로 컨트롤), **Google AI Studio** (라이브 에이전트 + artifact preview), **Upstage Studio** (per-actor lane + scorecard + transcript co-located) 의 계보에 있음. 사용자는 파이프라인 전 진행과정 (Planner → Researcher → Builder → deterministic QA → Verifier), Actor 별 실시간 이벤트 (swimlane chip), 라이브 transcript + per-actor logs, 산출물 미리보기 (`game.html` / `spec.md` / `DESIGN.md` / `tuning.json` 을 sandboxed iframe), scorecard (anti-deception source-of-truth chip 포함) 모두 한 화면에서 확인하고, slash bar (`/approve`, `/veto`, `/pause`, `/redo`, `@actor …`) 로 mid-run 개입 가능 — 모든 액션이 transcript event 로 박혀서 actor 의 다음 spawn 에 그대로 흘러감.
+
+Studio 는 단일 바이너리 Node HTTP + SSE 서버. **기본 포트 `7321`, `127.0.0.1` 만 바인드** — 새 체크아웃 + 새 브라우저 탭이 macOS / Windows 방화벽 prompt 없이 즉시 동작. Cross-platform (chokidar + WSL/NFS polling fallback, 플랫폼-특화 syscall 0).
 
 ```bash
 # `npm run setup` (빠른 시작 단계) 후, 클론된 repo 안에서:
@@ -237,7 +243,7 @@ echo "/note hold off until I review the spec" >> ~/.crumb/projects/<id>/sessions
 | `crumb migrate [--dry-run]` | 레거시 `<cwd>/sessions/` 를 `~/.crumb/projects/<id>/sessions/` 로 이동 |
 | `crumb studio [--port ...] [--bind ...]` | 웹 콘솔 (= `crumb-studio`) |
 | `crumb --version` / `-v` | 패키지 버전 출력 |
-| `npx crumb-studio [--port 7321] [--bind 127.0.0.1] [--no-open]` | 라이브 관측 대시보드 (HTTP + SSE) — 위 "라이브 대시보드" 섹션 참조 |
+| `npx crumb-studio [--port 7321] [--bind 127.0.0.1] [--no-open]` | 라이브 Studio (HTTP + SSE) — 위 "라이브 Studio" 섹션 참조 |
 
 라이프사이클 (클론된 repo 의 npm scripts):
 

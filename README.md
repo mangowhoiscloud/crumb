@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/crumb-logo.png" alt="Crumb logo — bagel-bread mascot with the wordmark CRUMB" width="520">
+</p>
+
 # Crumb
 
 > Multi-agent execution harness for casual game prototyping. Pitch a game in one line; AI coding agents (Claude Code / Codex / Gemini CLI) collaborate through Planner → Builder → deterministic QA → Verifier; you watch, intervene, release. Every step is a replay-deterministic transcript.
@@ -7,20 +11,20 @@
 
 Built for an AI Developer recruitment task at a casual-game studio (deadline 2026-05-03 23:59 KST). 한국어 문서: [README.ko.md](./README.ko.md).
 
-## Demo — development journey + live walkthrough
+## 개발 과정과 라이브 시연
 
-Covers Crumb + Crumb Studio's design evolution and a live session walkthrough.
+Crumb + Crumb Studio 의 design evolution + 실제 세션 라이브 walkthrough.
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=WbGNpE9TClI">
-    <img src="https://img.youtube.com/vi/WbGNpE9TClI/maxresdefault.jpg" alt="Crumb + Crumb Studio — development journey + live demo" width="640">
+    <img src="https://img.youtube.com/vi/WbGNpE9TClI/maxresdefault.jpg" alt="Crumb + Crumb Studio — 개발 과정과 라이브 시연" width="640">
   </a>
 </p>
 
 <details>
-<summary>Embed (renders on platforms that allow iframes)</summary>
+<summary>Embed (iframe 지원 플랫폼에서 인라인 재생)</summary>
 
-<iframe width="640" height="360" src="https://www.youtube.com/embed/WbGNpE9TClI" title="Crumb + Crumb Studio — development journey + live demo" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
+<iframe width="640" height="360" src="https://www.youtube.com/embed/WbGNpE9TClI" title="Crumb + Crumb Studio — 개발 과정과 라이브 시연" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
 
 </details>
 
@@ -30,7 +34,7 @@ Covers Crumb + Crumb Studio's design evolution and a live session walkthrough.
 
 After running two commands you'll have:
 
-1. **A working browser console** at `http://127.0.0.1:7321/` (Crumb Studio) — sidebar with sessions, interactive Pipeline canvas, live transcript feed, sandboxed iframe Output preview, scorecard with anti-deception source attribution.
+1. **A live Studio** at `http://127.0.0.1:7321/` (Crumb Studio) — fully interactive observation + intervention surface, in the lineage of Android Studio / n8n / Google AI Studio / Upstage Studio. Watch the full pipeline progress (Planner → Researcher → Builder → deterministic QA → Verifier), drill into per-actor real-time events on the swimlane, follow the live transcript and per-actor logs, preview the actual artifacts (`game.html` / `spec.md` / `DESIGN.md` / `tuning.json`) inside a sandboxed iframe, see the scorecard with anti-deception source attribution, and intervene mid-run via the slash bar (`/approve`, `/veto`, `/pause`, `/redo`, `@actor …`) — every action lands as a transcript event the agents pick up on their next spawn.
 2. **A first session** that you can spawn with one CLI line — even with zero auth (mock adapter, deterministic in ~1 second).
 3. **A real game** when you're ready: log into Claude Code (Max subscription **strongly recommended** — see below), pitch in natural language, and watch the agents collaborate.
 
@@ -78,9 +82,9 @@ npx crumb replay <session-id>      # the session-id is printed at the top of the
 
 ---
 
-## Live Studio (the browser console)
+## Live Studio
 
-Crumb ships a single-binary Node HTTP + SSE server. Default port `7321`, bound to `127.0.0.1` only — no firewall prompt on macOS / Windows.
+Crumb Studio is the interactive observation + intervention surface — same idea as **Android Studio** (drill-down into a running build), **n8n** (interactive workflow with mid-flight controls), **Google AI Studio** (live agent + artifact preview), **Upstage Studio** (per-actor lane + scorecard + transcript co-located). Single-binary Node HTTP + SSE server. Default port `7321`, bound to `127.0.0.1` only — no firewall prompt on macOS / Windows.
 
 ```bash
 npx crumb-studio                   # http://127.0.0.1:7321/  (auto-opens browser)
