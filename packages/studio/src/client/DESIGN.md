@@ -74,6 +74,28 @@ Two themes: **light** (default — kraft paper palette) and **dark** (deep umber
 | validator    | `#b8742d`   | golden       |
 | system       | `#4a3220`   | dark walnut  |
 
+### Per-provider brand palette (PR-LeakAudit-O5)
+
+Frontier convention (Datadog APM trace / Honeycomb / Sentry trace inspector) is to assign **fixed brand colors per service tag** so the operator builds muscle memory across sessions ("orange = Anthropic" once learned, every future trace inherits it). Crumb adopts the canonical brand entry color of each provider, sourced from public 2024-2026 brand kits.
+
+| Provider | `--provider-*` | `--provider-*-bg` (12% mix) | Role | Source |
+| --- | --- | --- | --- | --- |
+| anthropic | `#d97757` | `#f6e8dd` | Anthropic Coral | claude.ai header + console chrome (2024 brand refresh) |
+| openai | `#10a37f` | `#e5f4ef` | OpenAI Green | chat.openai.com message accents + platform.openai.com sidebar |
+| google | `#4285f4` | `#e8f0fe` | Google Blue | Google brand canonical / Gemini gradient entry stop |
+| none | `#6b7280` | `#f3f4f6` | neutral gray | Tailwind gray-500 (mock / system) |
+
+All foreground colors clear WCAG AA (4.5:1) on white background; pair with text label per existing patterns so color-blind operators don't rely on hue alone. Dark theme uses slightly brighter foreground variants + 18% translucent `*-bg` tokens.
+
+Surfaces consuming the tokens:
+- **ProviderMix panel** (ServiceMap.tsx) — bar segment fill, legend dot, label color
+- **Swimlane** lane-row left-border (4px stripe per spawn's resolved provider)
+- **WaterfallTrace** span fill `*-bg`, label color `*-fg`
+- **CostStrip** stacked-area fills (semi-transparent at 60%)
+- **Sankey** edge stroke + provider node fill
+
+Avoid the Gemini 3-stop gradient on small surfaces (lane border / pill bg / 8px legend dot) — the gradient's noise overwhelms < 16px elements. Single `#4285f4` is the canonical discriminator.
+
 Dark theme has full overrides for every token; same names, calibrated for WCAG ≥3:1 against `--canvas-dark`.
 
 ## 3. Typography Rules

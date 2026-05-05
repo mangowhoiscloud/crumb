@@ -466,6 +466,15 @@ export function ServiceMap(_props: IDockviewPanelProps) {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, fontSize: 10 }}>
               {providerMix.map((p) => {
                 const pct = (p.tokens / totalProviderTokens) * 100;
+                // PR-LeakAudit-O5 — provider label takes the brand color (was
+                // `var(--ink)` neutral). Frontier convention (Datadog APM /
+                // Honeycomb / Sentry trace inspector): operator builds muscle
+                // memory across sessions when "Anthropic = coral, OpenAI = green,
+                // Google = blue" is consistent. Pre-fix the panel had the var
+                // declared in markup but the underlying CSS token was missing,
+                // so all rows rendered the same neutral color. tokens.css now
+                // defines --provider-{anthropic,openai,google,none}.
+                const brandFg = `var(--provider-${p.provider}, var(--primary))`;
                 return (
                   <span key={p.provider} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                     <span
@@ -474,11 +483,11 @@ export function ServiceMap(_props: IDockviewPanelProps) {
                         width: 8,
                         height: 8,
                         borderRadius: 2,
-                        background: `var(--provider-${p.provider}, var(--primary))`,
+                        background: brandFg,
                         opacity: 0.85,
                       }}
                     />
-                    <span style={{ color: 'var(--ink)' }}>{p.provider}</span>
+                    <span style={{ color: brandFg, fontWeight: 600 }}>{p.provider}</span>
                     <span style={{ color: 'var(--ink-tertiary)' }}>
                       {pct.toFixed(0)}% · {formatNum(p.tokens)} · {formatCost(p.cost)}
                     </span>

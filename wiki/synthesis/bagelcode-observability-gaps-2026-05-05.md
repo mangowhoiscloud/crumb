@@ -84,6 +84,66 @@ tags: [crumb, observability, telemetry, metadata, model-tracking, cost-tracking,
 | audit | 9 | n/a (validator, no model — ✅ correct null) |
 | **note** (dispatch.spawn) | 14 | **null** ❌ — should include the *resolved* (harness, provider, model) binding for the spawn it's announcing |
 
+## 1.6 Full transcript schema sweep — 12 gaps total (audit 2026-05-05 evening)
+
+Per-kind × per-field coverage matrix (01KQV4CC, 237 events). **Gaps highlighted**:
+
+| Kind | n | metadata.harness | provider | model | tokens_in | cost_usd | parent_event_id |
+|---|---|---|---|---|---|---|---|
+| `agent.wake` | 6 | 5/6 | 5/6 | **0/6** ❌ | — | — | 0/6 — |
+| `agent.stop` | 5 | 5/5 ✅ | 5/5 ✅ | **0/5** ❌ | 5/5 ✅ | **4/5** ⚠️ (codex null) | 0/5 — |
+| `artifact.created` | 42 | 42/42 ✅ | 42/42 ✅ | 42/42 ✅ | — | — | 42/42 ✅ |
+| `audit` | 9 | (system, n/a) | — | — | — | — | 0/9 — |
+| `build` | 2 | 2/2 ✅ | 2/2 ✅ | 2/2 ✅ | — | — | 2/2 ✅ |
+| `goal` | 1 | (root, n/a) | — | — | — | — | 0/1 ✅ |
+| `handoff.requested` | 5 | 4/5 | 4/5 | 4/5 | — | — | 5/5 ✅ |
+| `handoff.rollback` | 1 | **0/1** ❌ | **0/1** ❌ | **0/1** ❌ | — | — | 1/1 ✅ |
+| `judge.score` | 1 | **0/1** ❌ | **0/1** ❌ | **0/1** ❌ | — | — | 1/1 ✅ |
+| `note` | 24 | 2/24 (most system) | 2/24 | 2/24 | — | — | 9/24 |
+| `qa.result` | 2 | (system, n/a) | — | — | — | — | 2/2 ✅ |
+| `spec` | 1 | 1/1 ✅ | 1/1 ✅ | 1/1 ✅ | — | — | 1/1 ✅ |
+| `step.concept` | 1 | 1/1 ✅ | 1/1 ✅ | 1/1 ✅ | — | — | 0/1 ❌ |
+| `step.design` | 1 | 1/1 ✅ | 1/1 ✅ | 1/1 ✅ | — | — | 1/1 ✅ |
+| `step.judge` | 4 | **0/4** ❌ | **0/4** ❌ | **0/4** ❌ | — | — | 4/4 ✅ |
+| `step.research` | 1 | **0/1** ❌ | **0/1** ❌ | **0/1** ❌ | — | — | 1/1 ✅ |
+| `step.socratic` | 1 | 1/1 ✅ | 1/1 ✅ | 1/1 ✅ | — | — | 0/1 ❌ |
+| `tool.call` | 126 | **0/126** ❌ | **0/126** ❌ | **0/126** ❌ | — | — | **0/126** ❌ |
+| `verify.result` | 1 | **0/1** ❌ | **0/1** ❌ | **0/1** ❌ | — | — | 1/1 ✅ |
+
+**12 gap categories:**
+
+| ID | Gap | Affected events |
+|---|---|---|
+| O1 | agent.wake/stop missing `model` | 11 events |
+| O2 | tool.call missing harness/provider/model | 126 events |
+| O3 | agent.stop missing `cost_usd` for codex | 1 event |
+| O4 | dispatch.spawn note body lacks resolved binding | 14 notes |
+| O5 | Studio Provider Mix panel — no per-provider color | UI |
+| **O6** | **researcher/verifier subprocess emits NO binding metadata** (judge.score, verify.result, step.judge × 4, step.research, handoff.rollback — 9 events 0/9) | **9 events** |
+| O7 | tool.call missing `parent_event_id` (no wakeId backref) | 126 events |
+| O8 | step.socratic / step.concept missing `parent_event_id` (root steps but inside an active spawn) | 2 events |
+| O9 | note dispatcher events: 9/24 have parent_event_id (e.g. dispatch.spawn lacks back-ref to triggering effect) | 15 events |
+| O10 | handoff.rollback no `metadata.{harness,provider,model}` | 1 event |
+| O11 | `metadata.cache_read` 0% across all events (codex --json populates it but never stamped on agent.stop) | n/a — schema available, stamping path missing |
+| O12 | `metadata.tokens_in/out` only on agent.stop (1.5% of events). Studio cost-strip cumulative chart needs per-emit estimates for granular waterfall — currently ratchets only at agent.stop boundary | 232 of 237 events |
+
+### Master root-cause for O6 (the biggest leverage)
+
+When the dispatcher spawns an actor with **no preset binding** (ambient mode), `binding?.harness` / `binding?.provider` / `binding?.model` are all `undefined`. The dispatcher's spawn call passes these straight through:
+
+```ts
+return adapter.spawn({
+  // ...
+  provider: binding?.provider,   // undefined when ambient
+  harness: binding?.harness,     // undefined when ambient
+  // model — wasn't passed at all!
+});
+```
+
+→ `buildAdapterEnv` sees `req.harness === undefined` → `CRUMB_HARNESS` env var NOT set → subprocess `crumb event`'s `stampEnvMetadata` finds `env.CRUMB_HARNESS === undefined` → no-op → emitted events have **empty metadata**. This explains researcher (0/39) and verifier (0/58) full blackout in 01KQV4CC.
+
+**Single-point fix** (closes O1 + O6 + part of O10 in one place): dispatcher passes the inferred binding fallback (`inferBindingFromAdapter(adapterId)`) when no preset binding, AND passes `model` (was never threaded). Coverage delta after this fix: **~97 events** gain harness/provider/model stamps.
+
 ## 2. Aggregate gaps (3 distinct failure modes)
 
 ### O1. agent.wake / agent.stop missing model on every actor
