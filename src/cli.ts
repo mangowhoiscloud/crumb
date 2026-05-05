@@ -717,34 +717,17 @@ async function cmdResume(args: ParsedArgs): Promise<void> {
   const perSpawnTimeoutMs = perSpawnTimeoutFlag ? Number(perSpawnTimeoutFlag) : undefined;
 
   // PR-VideoFlow-Round3 (2026-05-05) — when re-entering a `done` session
-  // with --force, append a `user.resume` event so the coordinator's reducer
-  // clears state.done=false (coordinator.ts:401-403) and the next reduce
-  // pass sees a live state. Without this, runSession() spins up watchdog
-  // + dispatcher, but the very first state-derivation has done=true →
-  // drainReduce immediately calls finish() → no progress. The auto-emit
-  // is the missing piece that makes "wall_clock_exhausted retry" actually
-  // pick up where the session left off (typical case: builder mid-PWA when
-  // the 60min cap fired in 01KQVSE9PC; with the new 5h cap + force resume
-  // + this user.resume kick the session can run to verdict=PASS).
-  if (state.done && force) {
+  // with --force, runSession will emit a fresh user.resume event AFTER its
+  // replay loop completes so tail() picks it up as a new arrival (replay
+  // discards effects; live arrivals dispatch them). The forceResumeKick
+  // option is the missing piece that makes "wall_clock_exhausted retry"
+  // actually pick up where the session left off.
+  const forceResumeKick = state.done && force;
+  if (forceResumeKick) {
     // eslint-disable-next-line no-console
     console.log(
-      `[resume] --force on done(${state.last_message?.body ?? '?'}) — emitting kind=user.resume to clear done flag and re-enter reducer`,
+      `[resume] --force on done(${state.last_message?.body ?? '?'}) — runSession will kick user.resume post-replay`,
     );
-    const { ulid } = await import('ulid');
-    const ts = new Date().toISOString();
-    const resumeEvent = JSON.stringify({
-      id: ulid(),
-      ts,
-      session_id: state.session_id,
-      from: 'user',
-      kind: 'user.resume',
-      body: `--force resume after ${state.last_message?.body ?? 'done'} — continue from current artifacts`,
-      data: { reason: 'force_resume_after_done' },
-      metadata: { deterministic: true, tool: 'cmdResume@v1' },
-    });
-    const { appendFile } = await import('node:fs/promises');
-    await appendFile(transcriptPath, resumeEvent + '\n', 'utf-8');
   }
   // eslint-disable-next-line no-console
   console.log(
@@ -762,6 +745,7 @@ async function cmdResume(args: ParsedArgs): Promise<void> {
       presetName,
       idleTimeoutMs,
       perSpawnTimeoutMs,
+      ...(forceResumeKick ? { forceResumeKick: true } : {}),
     });
     await updateMeta(sessionDir, {
       status: finalState.done ? 'done' : 'paused',

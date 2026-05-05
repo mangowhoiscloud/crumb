@@ -170,6 +170,22 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
       break;
     }
 
+    // PR-VideoFlow-Round3 (2026-05-05): replay correctness for terminal
+    // events. Pre-fix the reducer set `next.done=true` only at effect-emit
+    // sites (verdict_pass / wall_clock_exhausted / etc); the resulting
+    // `kind=done` / `kind=session.end` events the dispatcher writes to
+    // transcript were silently no-op'd on replay. So `cmdResume --force`'s
+    // `state.done` check after `reduce(state, event)` over the full
+    // transcript saw `state.done=false` and never appended the kick
+    // user.resume event, leaving wall_clock_exhausted sessions un-resumable
+    // (smoke 01KQVSE9PC). Now: kind=done sets state.done=true so replay
+    // accurately reflects terminal state, and cmdResume's force path fires.
+    case 'done':
+    case 'session.end': {
+      next.done = true;
+      break;
+    }
+
     case 'goal': {
       next.task_ledger.goal = event.body ?? '';
       next.task_ledger.facts.push({

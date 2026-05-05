@@ -118,6 +118,24 @@ export interface RunOptions {
    * §1.4.
    */
   persistenceProfile?: string;
+  /**
+   * PR-VideoFlow-Round3 follow-up (2026-05-05) — when re-entering a `done`
+   * session via `crumb resume --force`, emit a fresh `kind=user.resume`
+   * event AFTER the replay loop completes so tail() picks it up as a new
+   * arrival and drainReduce dispatches the spawn effect that the
+   * reducer's user.resume case emits.
+   *
+   * Pre-fix the cmdResume path appended user.resume to transcript BEFORE
+   * runSession started, so the event landed inside the replay loop where
+   * `reduce(state, event).effects` are intentionally discarded (replay is
+   * pure state derivation; effects come from live arrivals only). Result:
+   * spawn effect was dropped → no progress → idle finish, even though
+   * state.done was correctly cleared (smoke 01KQVSE9PC retry).
+   *
+   * cmdResume (`src/cli.ts`) sets this flag on `--force`. The corresponding
+   * user.resume append it used to do is dropped.
+   */
+  forceResumeKick?: boolean;
 }
 
 // Wall-clock defaults raised v0.4.1: builder spawns observed at 10+ min for
@@ -260,6 +278,17 @@ export async function runSession(opts: RunOptions): Promise<{ state: CrumbState 
     if (event.kind === 'session.start' && event.session_id === opts.sessionId) {
       alreadyStarted = true;
     }
+    // PR-VideoFlow-Round3 (2026-05-05) — mirror drainReduce's user.resume
+    // pre-check during replay too, so a transcript that contains a
+    // user.resume after a kind=done event re-enters with state.done=false
+    // and the next_speaker captured from the resume's own reducer case.
+    // Without this, `crumb resume --force` appended user.resume but on the
+    // re-entry replay the kind=done that the reducer set state.done=true
+    // for stayed sticky → drainReduce's outer `while (!state.done)` never
+    // entered → no spawn → silent finish. (See user smoke 01KQVSE9PC.)
+    if ((event.kind === 'user.resume' || event.kind === 'user.intervene') && state.done) {
+      state = { ...state, done: false };
+    }
     state = reduce(state, event).state;
   }
 
@@ -289,6 +318,25 @@ export async function runSession(opts: RunOptions): Promise<{ state: CrumbState 
       kind: 'goal',
       body: opts.goal,
       ...(Object.keys(goalData).length > 0 ? { data: goalData } : {}),
+    });
+  }
+
+  // PR-VideoFlow-Round3 follow-up — force-resume kick. cmdResume --force
+  // sets `opts.forceResumeKick=true` for sessions that hit a done state
+  // (wall_clock_exhausted / token_exhausted / etc). We emit user.resume
+  // AFTER replay completes so tail() picks it up as a NEW arrival —
+  // drainReduce then dispatches the spawn effect that the reducer's
+  // user.resume case emits (line 606+ → spawn(progress_ledger.next_speaker)).
+  // Appending pre-runSession landed the event inside the replay loop where
+  // effects are discarded (replay = pure state derivation), losing the spawn.
+  if (opts.forceResumeKick && alreadyStarted) {
+    await writer.append({
+      session_id: opts.sessionId,
+      from: 'user',
+      kind: 'user.resume',
+      body: `--force resume kick — re-entering after ${state.last_message?.kind ?? 'unknown'}`,
+      data: { reason: 'force_resume_after_done' },
+      metadata: { deterministic: true, tool: 'runSession-force-resume@v1' },
     });
   }
 
