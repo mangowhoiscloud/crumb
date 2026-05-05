@@ -55,6 +55,7 @@ import {
   type VersionManifest,
 } from './session/version.js';
 import type { DraftMessage, Harness, Message, Provider } from './protocol/types.js';
+import { validateEventData, validateScores } from './protocol/zod/index.js';
 
 interface ParsedArgs {
   command: string;
@@ -305,8 +306,10 @@ async function cmdRun(args: ParsedArgs): Promise<void> {
  */
 export interface CrumbEventRejection {
   rejected: true;
-  violation: 'forged_system_event_attempt' | 'forged_qa_result_attempt';
+  violation: 'forged_system_event_attempt' | 'forged_qa_result_attempt' | 'data_schema_invalid';
   audit_id: string;
+  /** v0.5 PR-Zod — populated for `data_schema_invalid` rejections only. */
+  findings?: string[];
 }
 
 export async function applyEventFirewall(
@@ -333,6 +336,51 @@ export async function applyEventFirewall(
       metadata: { deterministic: true, tool: 'crumb-event-firewall@v1' },
     });
     return { rejected: true, violation, audit_id: audit.id };
+  }
+  // v0.5 PR-Zod — data-payload validation. Soft-fail by default: a parse
+  // miss is logged as kind=audit but the draft is still appended (the LLM
+  // may have emitted a slightly off-shape payload that downstream code
+  // can still tolerate; we want to surface the drift, not stall the
+  // pipeline). Strict mode: CRUMB_DATA_STRICT=1 elevates parse miss to a
+  // hard reject — recommended for CI of curated game suites once the
+  // false-positive rate is calibrated.
+  // Combine `data` payload findings + (when kind=judge.score) top-level
+  // `scores` scorecard findings. Both go through Zod with soft-fail
+  // semantics; CRUMB_DATA_STRICT=1 flips one switch for both.
+  const dataValidation = validateEventData(draft.kind, draft.data);
+  const scoresValidation =
+    draft.kind === 'judge.score'
+      ? validateScores((draft as DraftMessage & { scores?: unknown }).scores)
+      : ({ ok: true } as const);
+  const findings = [
+    ...(dataValidation.ok ? [] : dataValidation.findings),
+    ...(scoresValidation.ok ? [] : scoresValidation.findings),
+  ];
+  if (findings.length > 0) {
+    const strict = process.env.CRUMB_DATA_STRICT === '1';
+    const audit = await writer.append({
+      session_id: ctx.sessionId,
+      from: 'system',
+      kind: 'audit',
+      body: `${strict ? 'rejected' : 'flagged'} ${draft.kind} schema mismatch from actor=${ctx.actor ?? 'unknown'}: ${findings.slice(0, 3).join(' | ')}`,
+      data: {
+        violation: 'data_schema_invalid',
+        actor: ctx.actor ?? null,
+        attempted_kind: draft.kind,
+        findings,
+        strict_mode: strict,
+      },
+      metadata: { deterministic: true, tool: 'crumb-event-firewall-zod@v1' },
+    });
+    if (strict) {
+      return {
+        rejected: true,
+        violation: 'data_schema_invalid',
+        audit_id: audit.id,
+        findings,
+      };
+    }
+    // soft-fail: fall through to append the draft below
   }
   const message = await writer.append(draft);
   return { rejected: false, message };
@@ -525,9 +573,33 @@ async function cmdReplay(args: ParsedArgs): Promise<void> {
   if (events.length === 0) {
     throw new Error(`empty transcript: ${transcriptPath}`);
   }
+  // v0.5 PR-Zod — opt-in interior data-payload check during replay. ajv
+  // envelope validation already runs in transcript/reader.ts. This second
+  // pass surfaces drift in historical sessions: a field that was emitted
+  // before its Zod schema landed, or vice versa. Default off (existing
+  // behavior); --zod / --zod-strict opts in.
+  const zodCheck = args.flags.has('zod') || args.flags.has('zod-strict');
+  const zodStrict = args.flags.has('zod-strict');
+  const zodFindings: Array<{ event_id: string; kind: string; finding: string }> = [];
   let state = initialState(events[0].session_id);
   let totalEffects = 0;
   for (const e of events) {
+    if (zodCheck) {
+      const dataResult = validateEventData(e.kind, e.data);
+      if (!dataResult.ok) {
+        for (const f of dataResult.findings) {
+          zodFindings.push({ event_id: e.id, kind: e.kind, finding: f });
+        }
+      }
+      if (e.kind === 'judge.score') {
+        const scoresResult = validateScores(e.scores);
+        if (!scoresResult.ok) {
+          for (const f of scoresResult.findings) {
+            zodFindings.push({ event_id: e.id, kind: e.kind, finding: f });
+          }
+        }
+      }
+    }
     const r = reduce(state, e);
     state = r.state;
     totalEffects += r.effects.length;
@@ -541,11 +613,20 @@ async function cmdReplay(args: ParsedArgs): Promise<void> {
         done: state.done,
         score_history: state.progress_ledger.score_history,
         last_message_kind: state.last_message?.kind,
+        ...(zodCheck
+          ? {
+              zod_findings: zodFindings.length,
+              zod_findings_sample: zodFindings.slice(0, 5),
+            }
+          : {}),
       },
       null,
       2,
     ),
   );
+  if (zodStrict && zodFindings.length > 0) {
+    process.exitCode = 1;
+  }
 }
 
 /**

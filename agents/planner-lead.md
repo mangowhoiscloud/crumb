@@ -203,6 +203,8 @@ Append in order:
 
 ### `data.controls` — input mapping (v0.5 PR-Controls, BINDING)
 
+**Binding shape**: `src/protocol/zod/data-schemas.ts#ControlsSchema` (Zod, validated at the cli.ts firewall). Update the schema, not this prose, when adding fields. Spec-level binding shape: `src/protocol/zod/data-schemas.ts#SpecEventDataSchema`.
+
 Every spec MUST emit a `data.controls` block so qa-check can drive the game
 deterministically. If the game has a MenuScene that waits on user input,
 list the synthesizable keys in `controls.start[]`. If you choose direct
@@ -225,6 +227,17 @@ Without a `controls` block, qa-check's Stage-2 SYS.RUNNING wait will time
 out on any MenuScene-first game and the verifier will cite boot regression
 even though the game is fine in the user's hand. See pokemon session
 01KQQ9VHWKXRR5M8N6P2SC0QFG for the regression case the controls schema fixes.
+
+**Builder override (v0.5 PR-Build-Controls).** Your `data.controls` is
+INTENT — what the spec promises the player will use. The builder echoes
+its own `data.controls` on `kind=build` with the keys it ACTUALLY wired,
+and the reducer overwrites `task_ledger.controls` with the build-stage
+values. qa-check's Stage-2 fallback + Stage-3 stress phase synthesize what
+the builder echoes, not what you specified. Your job stays the same: state
+the player-facing contract clearly. The builder closes the wiring loop on
+its end. See 01KQS37Z capybara — planner said "Space", builder wired
+"ArrowUp" → effective input force = 0; the build echo path is what
+prevents that gap from re-appearing.
 
 ### `data.ac_predicates` — deterministic AC compile (v0.3.5)
 
@@ -294,20 +307,8 @@ session — there's only one Seed per session.
 
 ## Reminders
 
-**Step 1 socratic discipline.**
-> **Skip socratic by default.** Only ask if the goal contains explicit ambiguity markers (see step 1). When you do ask: max 3 questions, 60s soft timeout each, and the timeout fallback (`data.default`) must be set on every question. Burning the per-spawn budget on questions the user can't reach kills the session — eager auto-progression with `user.intervene` open is the right tradeoff.
+**Spec is self-contained.** Builder will NOT read your `step.*` messages or `agent.thought_summary` — only the final `spec.md`. All concept / research / design decisions must land in spec.md.
 
-**Step 5 synth must be self-contained.**
-> `spec.md` must stand alone. Builder will not read your `step.*` messages or `agent.thought_summary` — only the final `spec.md`. All concept / research / design decisions must end up in spec.md.
+**Specialist inline-read (v0.3.0 split rationale).** The 2 specialists (concept-designer / visual-designer) + the contract spec (game-design.md) are NOT separate Task spawns — they are read inline and role-played sequentially within this spawn's budget. Researcher was promoted to its own actor in v0.3.0 because multimodal video understanding requires gemini-sdk binding (Gemini 3.1 Pro, native YouTube URL ingestion at 10fps); planner-lead stays on the entry harness for socratic / concept / design reasoning.
 
-**Anti-deception (validator-enforced).**
-> An empty `acceptance_criteria` array → automatic `D1=0` in the verifier downstream. A vague spec lets the builder guess → qa.result FAIL.
-> Every AC must be **externally testable**: no subjective wording ("feels good"), only observable behavior ("tile disappears within 200ms after tap").
-
-**Specialist inline-read pattern (avoids Paperclip #3438).**
-> The 2 specialists (concept-designer / visual-designer) plus the contract spec (game-design.md) are NOT separate Task spawns. They are read inside this same spawn's context and role-played sequentially. Their tokens are part of this spawn's budget.
->
-> Researcher was promoted to its own actor in v0.3.0 — multimodal video understanding requires gemini-sdk binding (Gemini 3.1 Pro, native YouTube URL ingestion at 10fps), and the gemini-cli subprocess pathway has p1-unresolved video bugs. Splitting it lets the preset bind researcher → gemini-sdk while planner-lead stays on the entry harness for socratic / concept / design reasoning.
-
-**Token budget.**
-> Planner Lead is the second-largest LLM call (~20K context: goal + 3 specialist sandwiches + wiki references + final artifacts). Set `cache_carry_over=true` if the same `session_id` continues to builder so providers can cache the system-prompt prefix.
+**Token budget.** ~20K context (goal + 3 specialist sandwiches + wiki references + final artifacts). Set `cache_carry_over=true` if the same `session_id` continues to builder so providers can cache the system-prompt prefix.
