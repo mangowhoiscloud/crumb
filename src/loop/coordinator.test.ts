@@ -461,7 +461,16 @@ describe('task #61b — verifier-autonomous tail drains past budget-cause done',
       sessionId,
       repoRoot,
       adapterOverride: 'mock',
-      idleTimeoutMs: 500,
+      // Bumped 500 → 1500ms for CI Node 22 stability — the multi-step
+      // chain (forceResumeKick → user.resume → spawn(verifier) →
+      // adapter writes agent.stop with token burst → reducer flips
+      // budget_exhausted → handoff.rollback drains the gate →
+      // spawn(builder)) needs more breathing room than 500ms on cold
+      // CI runners (observed flake on PR #245's Node 22 job, fix
+      // 2026-05-06). Local runs complete in <300ms; CI margin is
+      // necessary, not sufficient — the cap is still tight enough to
+      // catch real regressions.
+      idleTimeoutMs: 1500,
       forceResumeKick: true,
       extraAdapters: [new TokenBurstVerifierAdapter()],
     });
