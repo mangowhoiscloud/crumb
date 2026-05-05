@@ -790,11 +790,27 @@ function serveStream(
   res.setHeader('x-accel-buffering', 'no'); // disable nginx buffering
   // No flushHeaders() — http server flushes on first write.
 
+  // PR-StudioSSE-LastEventId — read the browser's Last-Event-ID header
+  // (sent automatically on EventSource auto-reconnect per W3C SSE spec
+  // § 9.2.4). Empty string when this is a fresh connect; ULID of the
+  // last event the browser successfully consumed when it's a reconnect.
+  // Used below in the backfill block to skip ahead in s.history.
+  const rawLastEventId = req.headers['last-event-id'];
+  const lastEventId = typeof rawLastEventId === 'string' ? rawLastEventId.trim() : '';
+
   let closed = false;
+  // PR-StudioSSE-LastEventId — emit `id: <ulid>` on append events so the
+  // browser records a cursor it can replay on reconnect. Heartbeats and
+  // session_start / state events MUST NOT carry an id — they're
+  // transport-internal / state-update and would clobber the replay
+  // position with a non-replayable id.
   const write = (evt: LiveEvent): void => {
     if (closed) return;
     try {
       res.write(`event: ${evt.type}\n`);
+      if (evt.type === 'append' && evt.msg?.id) {
+        res.write(`id: ${evt.msg.id}\n`);
+      }
       res.write(`data: ${JSON.stringify(evt)}\n\n`);
     } catch {
       closed = true;
@@ -812,19 +828,37 @@ function serveStream(
   // (Waterfall / ServiceMap / Logs / Transcript / Narrative) populate
   // immediately on connect, not only after the next live append. The
   // rolling window cap (default 200 client-side) bounds this naturally.
+  //
+  // PR-StudioSSE-LastEventId — when the browser sends Last-Event-ID, we
+  // skip ahead in s.history to one past it. Two outcomes:
+  //   1. Cursor found → replay only the events after it (small delta).
+  //   2. Cursor not in window → emit `gap` event so the client knows it
+  //      must disk-fetch the missing range via
+  //      `/api/sessions/:id/transcript?before_id=<oldest_recent_id>`.
+  // For multi-session firehose (`session=*`), Last-Event-ID is ignored —
+  // that stream carries state updates which aren't replay-relevant; only
+  // the latest matters. Per-session streams are the cursor-bearing path.
   if (sessionFilter !== '*') {
     const match = watcher.snapshot().find((s) => s.session_id === sessionFilter);
     if (match) {
-      // Replay the full session history. Earlier we capped at 500 to
-      // bound a runaway-session burst, but real sessions easily reach
-      // 500+ events (one Phaser game gen typically lands 600-1500 due to
-      // Builder + Verifier tool.call traffic) and dropping the oldest
-      // entries removed `session.start` + `goal` from the Transcript
-      // panel's first paint, which was confusing. Memory is fine —
-      // a 5,000-event transcript is well under 5 MB even with 47 KB
-      // stream-json dumps embedded. Client-side rolling window (500
-      // default in useTranscriptStream) still bounds renderer cost.
-      const slice = match.history;
+      let slice = match.history;
+      if (lastEventId) {
+        const idx = slice.findIndex((m) => m.id === lastEventId);
+        if (idx >= 0) {
+          slice = slice.slice(idx + 1);
+        } else {
+          // Cursor outside the in-memory window — emit gap so client can
+          // resync via the disk-fetch endpoint (§10.3 wiki spec).
+          write({
+            type: 'gap',
+            session_id: match.session_id,
+            last_known_id: lastEventId,
+          });
+          // Replay nothing further on this connect; client decides when
+          // to resume by issuing the disk-fetch query.
+          slice = [];
+        }
+      }
       for (const msg of slice) {
         write({ type: 'append', session_id: match.session_id, msg });
       }
