@@ -211,6 +211,17 @@ export interface Metadata {
    * gap O13).
    */
   adapter_substituted?: boolean;
+  /**
+   * PR-SubstitutionStamp (2026-05-06): when `adapter_substituted=true`, the
+   * binding's original model (what the user CONFIGURED) is preserved here
+   * while `metadata.model` reflects the adapter that ACTUALLY ran. Maps to
+   * OpenTelemetry `gen_ai.request.model` semantics — the request specified
+   * one model, the response came from another. Studio actor-detail panel
+   * reads this to render "model=X (intended Y, substituted)" instead of
+   * the pre-PR incoherent triples like (claude-code, anthropic,
+   * gemini-3.1-pro-preview) observed in 01KQWJT1.
+   */
+  intended_model?: string;
   /** v0.3.0: classifies researcher / verifier evidence source for D5 anti-deception checks. */
   evidence_kind?: 'video' | 'screenshot' | 'text';
   /** v0.3.0: sha256(video_ref + model + prompt_version) for the gemini-sdk adapter's replay cache. */

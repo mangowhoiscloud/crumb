@@ -127,13 +127,21 @@ let envFilesLoaded = false;
  *
  * Format: `KEY=VALUE` per line, `#` comments, blank lines OK. Values with
  * surrounding `"..."` or `'...'` are unquoted. We DO NOT pull a `dotenv`
- * dependency — the parser is ~15 lines and there is exactly one consumer.
+ * dependency — the parser is ~15 lines.
+ *
+ * NOTE — there is a sibling implementation at `src/helpers/env-loader.ts` for
+ * the CLI entry path (`crumb run` etc.). Studio's package's tsconfig rootDir
+ * forbids cross-package imports, so we keep two parallel copies. Both share
+ * idempotency latches so a process that calls both (Studio launched from a
+ * shell that ran `crumb run` first) never re-parses. PR-EnvLoad-Symmetry
+ * (2026-05-06) added the CLI-side copy; pre-PR only this one existed and the
+ * dispatcher's adapter-health probe (gemini-sdk needs GEMINI_API_KEY) saw an
+ * unloaded process.env, silently substituting to claude-local.
  */
 export function loadEnvFiles(cwd: string = process.cwd()): { loaded_files: string[] } {
   if (envFilesLoaded) return { loaded_files: [] };
   envFilesLoaded = true;
   const loaded: string[] = [];
-  // Order matters: `.env.local` > `.env` (later only fills gaps).
   for (const name of ['.env.local', '.env']) {
     const p = join(cwd, name);
     if (!existsSync(p)) continue;
@@ -152,7 +160,6 @@ export function loadEnvFiles(cwd: string = process.cwd()): { loaded_files: strin
         ) {
           value = value.slice(1, -1);
         }
-        // env-first: never overwrite an explicit shell export.
         if (process.env[key] === undefined) {
           process.env[key] = value;
         }

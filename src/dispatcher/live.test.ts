@@ -340,6 +340,57 @@ describe('dispatcher usage forwarding', () => {
     expect(stop?.metadata?.provider).toBe('anthropic');
   });
 
+  // PR-SubstitutionStamp (B option, 2026-05-06) — when reducer sets
+  // adapter_override (e.g. circuit-OPEN swap to claude-local) but a preset
+  // binding still says harness=codex, dispatcher should detect the mismatch
+  // and stamp metadata.model from the ACTUAL adapter's default + preserve
+  // the binding's intended_model. Pre-PR observed in 01KQWJT1: researcher
+  // metadata showed (harness=claude-code, provider=anthropic, model=
+  // gemini-3.1-pro-preview) — incoherent because the dispatcher used the
+  // binding's model regardless of which adapter actually ran.
+  it('marks adapter_substituted + stamps actual model when reducer override differs from binding', async () => {
+    class TruthAdapter implements Adapter {
+      readonly id = 'claude-local';
+      async health(): Promise<{ ok: boolean }> {
+        return { ok: true };
+      }
+      async spawn(): Promise<SpawnResult> {
+        return { exitCode: 0, stdout: '', stderr: '', durationMs: 5 };
+      }
+    }
+    const adapter = new TruthAdapter();
+    const deps = await makeTimeoutDeps(adapter, 1000);
+    // Simulate reducer: effect.adapter='claude-local' (override applied)
+    // but the active preset binding still says builder.harness='codex'.
+    deps.preset = {
+      actors: {
+        builder: {
+          harness: 'codex',
+          provider: 'openai',
+          model: 'gpt-5.5-codex',
+          sandwich: 'agents/builder.md',
+        },
+      },
+    } as unknown as typeof deps.preset;
+    await dispatch({ ...spawnEffect, adapter: 'claude-local' }, deps);
+
+    const events = await readEvents(deps.transcriptPath);
+    const wake = events.find((e) => e.kind === 'agent.wake');
+    const stop = events.find((e) => e.kind === 'agent.stop');
+    // metadata.model = ACTUAL adapter's default (claude-sonnet-4-6 for
+    // claude-local), NOT binding.model (gpt-5.5-codex).
+    expect(wake?.metadata?.model).toBe('claude-sonnet-4-6');
+    expect(stop?.metadata?.model).toBe('claude-sonnet-4-6');
+    expect(wake?.metadata?.harness).toBe('claude-code');
+    expect(stop?.metadata?.harness).toBe('claude-code');
+    // intended_model preserves the user's binding intent for OTel
+    // gen_ai.request.model semantics.
+    expect(wake?.metadata?.intended_model).toBe('gpt-5.5-codex');
+    expect(stop?.metadata?.intended_model).toBe('gpt-5.5-codex');
+    expect(wake?.metadata?.adapter_substituted).toBe(true);
+    expect(stop?.metadata?.adapter_substituted).toBe(true);
+  });
+
   // PR-LeakAudit-O7 — pre-fix `tool.call` events lacked `parent_event_id`,
   // breaking Studio waterfall sub-bar pairing + OTel parent-span attr.
   // 0/126 tool.call events had a backref in 01KQV4CC.

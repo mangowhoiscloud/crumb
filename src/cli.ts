@@ -1544,6 +1544,17 @@ Env (subprocess agents only):
 }
 
 export async function main(argv: string[] = process.argv.slice(2)): Promise<void> {
+  // PR-EnvLoad-Symmetry — populate process.env from .env / .env.local before
+  // any subcommand so dispatcher's adapter-health probe (gemini-sdk needs
+  // GEMINI_API_KEY) sees the same env that Studio's /api/doctor sees. Pre-PR
+  // only Studio's doctor route loaded these files; `crumb run` from a shell
+  // that hadn't sourced .env.local saw gemini-sdk unhealthy → silently
+  // substituted to claude-local → researcher emitted with metadata.model=
+  // gemini-3.1-pro-preview but actual subprocess was Claude (incoherent
+  // stamping observed in 01KQWJT1). Idempotent, env-first (shell exports
+  // always win).
+  const { loadEnvFiles } = await import('./helpers/env-loader.js');
+  loadEnvFiles();
   const args = parseArgs(argv);
   switch (args.command) {
     case 'run':
