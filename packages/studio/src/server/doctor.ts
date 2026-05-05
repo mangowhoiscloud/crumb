@@ -91,7 +91,10 @@ const ADAPTERS: Omit<AdapterStatus, 'installed' | 'authenticated' | 'version'>[]
     binary: 'gemini',
     models: ['gemini-3-1-pro', 'gemini-2-5-pro'],
     install_hint: 'npm i -g @google/gemini-cli',
-    auth_hint: 'gemini  (then /auth inside the CLI)',
+    // Dual auth: Google OAuth via `gemini` /auth, OR API key via env.
+    // gemini-cli's own resolution prefers env when both exist, so we
+    // mention env first.
+    auth_hint: 'export GEMINI_API_KEY=…  OR  gemini  (then /auth inside the CLI)',
   },
   {
     id: 'mock',
@@ -316,16 +319,38 @@ function probeCodexAuth(): Pick<
 }
 
 /**
- * Gemini CLI: ~/.gemini/oauth_creds.json (when logged in via Google OAuth)
- * holds `{ access_token, refresh_token, expiry_date }`. Plan tier is NOT
- * exposed in the OAuth blob (Google AI Studio doesn't surface it via the
- * client) — we report `authenticated: true` + `plan: undefined` and the UI
- * shows just "logged in".
+ * Gemini CLI: dual auth — Google OAuth (file) OR API key (env). We probe
+ * both and prefer whichever the CLI itself would actually use:
+ *
+ *   1. `GEMINI_API_KEY` / `GOOGLE_API_KEY` env — gemini-cli reads these
+ *      directly when present, regardless of OAuth state. Matches the CLI's
+ *      env-first resolution. Returns plan='apikey'.
+ *   2. `~/.gemini/oauth_creds.json` (or `credentials.json`) — Google OAuth
+ *      blob with `expiry_date`. Returns authenticated based on liveness.
+ *      Plan tier is NOT exposed in the OAuth blob, so plan stays undefined
+ *      (the UI shows just "logged in").
+ *   3. `~/.gemini/settings.json` `auth.selectedType` — when neither env
+ *      nor OAuth is present, settings.json reveals user *intent* (e.g.
+ *      `"gemini-api-key"` — they configured the CLI for API-key auth but
+ *      haven't exported the key yet). We return `authenticated: false`
+ *      with a hint so the UI can prompt the right next step instead of
+ *      a generic "log in".
+ *   4. Otherwise → unknown (`authenticated: null`).
+ *
+ * PR-DropGeminiSdk follow-up: gemini-cli now serves the video research
+ * path (was gemini-sdk). The user's API key — if previously set for the
+ * SDK adapter — is reused by gemini-cli verbatim, no re-auth needed.
  */
 function probeGeminiCliAuth(): Pick<
   AdapterStatus,
-  'authenticated' | 'login_expires_at' | 'auth_source'
+  'authenticated' | 'plan' | 'login_expires_at' | 'auth_source'
 > {
+  // 1. env-first (matches gemini-cli's own resolution order)
+  const envKey = process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY;
+  if (envKey && envKey.length > 0) {
+    return { authenticated: true, plan: 'apikey', auth_source: 'env' };
+  }
+  // 2. OAuth blob
   const candidates = [
     join(homedir(), '.gemini', 'oauth_creds.json'),
     join(homedir(), '.gemini', 'credentials.json'),
@@ -346,6 +371,27 @@ function probeGeminiCliAuth(): Pick<
       // try next candidate
     }
   }
+  // 3. settings.json intent — distinguishes "configured but missing key"
+  // from "never set up". The CLI writes settings.json on first /auth
+  // selection so its presence + selectedType is the user's declared
+  // preference, not a default.
+  const settingsPath = join(homedir(), '.gemini', 'settings.json');
+  if (existsSync(settingsPath)) {
+    try {
+      const raw = readFileSync(settingsPath, 'utf8');
+      const obj = JSON.parse(raw) as { security?: { auth?: { selectedType?: string } } };
+      const selected = obj.security?.auth?.selectedType;
+      if (selected === 'gemini-api-key') {
+        // User picked API-key auth but the env var isn't exported. Mark
+        // as not-authenticated so the UI surfaces the install_hint
+        // (export GEMINI_API_KEY=...) instead of "log in".
+        return { authenticated: false, auth_source: 'config-file' };
+      }
+    } catch {
+      // ignore
+    }
+  }
+  // 4. unknown
   return { authenticated: null };
 }
 

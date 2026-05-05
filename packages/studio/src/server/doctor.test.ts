@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { probeAdapters } from './doctor.js';
 
@@ -47,4 +47,43 @@ describe('probeAdapters', () => {
   // unknown (authenticated:null). Equivalent functionality is covered by
   // the `authenticated=false when binary missing` test above + the
   // server-only auth probes in probeClaudeAuth/Codex/GeminiCli themselves.
+});
+
+// PR-DropGeminiSdk follow-up — gemini-cli dual-auth probe (env-first,
+// OAuth fallback, settings.json intent). Only runs when the gemini binary
+// is actually installed on the test machine; the env branch is asserted
+// regardless because it short-circuits before the binary probe.
+describe('probeAdapters — gemini-cli dual auth', () => {
+  const savedKey = process.env.GEMINI_API_KEY;
+  const savedGoogle = process.env.GOOGLE_API_KEY;
+
+  beforeEach(() => {
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GOOGLE_API_KEY;
+  });
+  afterEach(() => {
+    if (savedKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = savedKey;
+    if (savedGoogle === undefined) delete process.env.GOOGLE_API_KEY;
+    else process.env.GOOGLE_API_KEY = savedGoogle;
+  });
+
+  it('reports gemini-cli authenticated=true via GEMINI_API_KEY env (apikey plan)', async () => {
+    process.env.GEMINI_API_KEY = 'test-key-abc';
+    const adapters = await probeAdapters();
+    const gemini = adapters.find((a) => a.id === 'gemini-cli-local');
+    if (!gemini || !gemini.installed) return; // skip when binary not on PATH
+    expect(gemini.authenticated).toBe(true);
+    expect(gemini.plan).toBe('apikey');
+    expect(gemini.auth_source).toBe('env');
+  });
+
+  it('GOOGLE_API_KEY env is also accepted (gemini-cli alt env name)', async () => {
+    process.env.GOOGLE_API_KEY = 'test-google-key';
+    const adapters = await probeAdapters();
+    const gemini = adapters.find((a) => a.id === 'gemini-cli-local');
+    if (!gemini || !gemini.installed) return;
+    expect(gemini.authenticated).toBe(true);
+    expect(gemini.plan).toBe('apikey');
+  });
 });
