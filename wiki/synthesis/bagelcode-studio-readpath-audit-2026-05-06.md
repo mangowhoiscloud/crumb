@@ -319,7 +319,82 @@ For the same 10-session load with the §6.5 sidebar projection, sessions list vi
 
 `useTranscriptStream.ts:55` already does `slice(-activeWindowSize)`. The server-side window is invisible to the client — clients receive what they ask for via cursor. The only client change: instead of receiving a giant initial dump, the client receives the recent N + can paginate. The existing rolling-window logic on the client becomes the "render window" while the server-side window is the "memory residency window" — different concerns, both bounded.
 
-## 8. Frontier alignment
+## 8. Why polling? Why not WebSocket?
+
+User asked the right question: "if these paths are O(n) on every request, why not use a persistent socket — Studio is an interactive UI session, you can leave the connection open." The answer breaks into **three different things called "polling"** + **the SSE-vs-WebSocket choice**, with different trade-offs for each.
+
+### 8.1 What "polling" actually means in the current code
+
+| Site                                                  | Cadence | Type                                                  | Why                                                                                                                                                                                                                                                                   |
+| ----------------------------------------------------- | ------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `watcher.ts:72` `usePolling: polling`                 | 250ms   | **fs polling**, only when `shouldPoll()` returns true | WSL2 / Docker bind-mount / NFS-CIFS have **no inotify** support — chokidar's poll mode is the only correct way to detect file changes on those filesystems. On native macOS/Linux it falls through to `fs.watch` (event-driven, no polling). See `poll-detect.ts:18`. |
+| `useSessions.ts:23` `staleTime: 30_000`               | n/a     | **react-query passive refetch**                       | Not active polling. The query refetches only on tab focus, mount, or explicit `invalidateQueries`. The 30s staleTime is "consider data fresh for 30s, don't refetch unless needed" — coupled with SSE pushes via `useSessionsSseBridge`.                              |
+| `server.ts:756` actor-log `setInterval(refresh, 500)` | 500ms   | **actual interval polling**, fallback only            | `fs.watch` on per-actor log directories is unreliable (the file may not exist yet at subscribe time). The 500ms fallback covers the gap. Not on the hot transcript path.                                                                                              |
+| `server.ts:759` SSE heartbeat `setInterval(..., ...)` | ~15s    | heartbeat ping                                        | Keeps proxies / load balancers from killing the SSE socket on idle. Not data polling.                                                                                                                                                                                 |
+
+So the **only real polling** on the data hot path is fs watching, and only on filesystems that don't expose inotify. There's no "the client polls /api/sessions every 30s and gets a 25MB JSON each time" — the client gets one initial fetch + SSE updates from then on.
+
+The 25MB initial fetch is the actual problem (B2), not a polling cadence. **Pagination + cursor fixes it independently of the transport.**
+
+### 8.2 SSE vs WebSocket — the actual transport question
+
+Current shape: SSE (server→client) + HTTP POST (client→server) = pseudo-bidirectional. User asks: why not one WebSocket?
+
+| Concern                   | SSE + POST (current)                                                          | WebSocket                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Half-duplex / full-duplex | Half — server→client only on the SSE channel; client→server uses regular POST | Full duplex on one socket                                                      |
+| Connections per session   | 1 SSE + 1 transient POST per write (HTTP/2 multiplexes both onto one TCP)     | 1 WS                                                                           |
+| Auto-reconnect            | Built into `EventSource` API (browser handles it)                             | Manual reconnect logic in client code                                          |
+| `Last-Event-ID` cursor    | Built into the SSE spec — browser auto-replays it on reconnect                | Roll your own cursor in app payload                                            |
+| Message framing           | Text-only (newline-delimited); JSON encoded by app                            | Binary or text frames natively                                                 |
+| Proxy / firewall behavior | Plain HTTP, traverses everything                                              | WS upgrade can be blocked by older proxies; corporate firewalls sometimes drop |
+| Server statefulness       | Each request is independent (the SSE socket holds tail position only)         | The WS connection is the session — disconnect = recovery problem               |
+| Per-message overhead      | HTTP framing per chunk (~30-50 bytes)                                         | WS frame header (2-14 bytes)                                                   |
+| 1000 small messages/sec   | Not great — HTTP/2 helps but parser overhead non-trivial                      | Designed for it                                                                |
+| 1 message/sec, large      | Fine                                                                          | Fine; no advantage                                                             |
+
+**Studio's actual pattern** (measured against 01KQVSE9PC):
+
+- Server→client: ~5-50 events/sec during a live spawn (tool.call / step.judge bursts), <1/sec idle.
+- Client→server: ~once per minute — user typing in slash bar, occasional inbox writes, sidebar clicks.
+- Connection lifetime: hours (Studio left open during long sessions).
+
+For this load profile, SSE+POST is **adequate** — the message rate is well below where WS frame overhead matters, the inbox-write side is intermittent enough that POST round-trip latency is invisible, and SSE's auto-reconnect + Last-Event-ID semantics directly map to the cursor-pagination fix that B1 needs anyway.
+
+### 8.3 Where WebSocket would actually help
+
+Three Studio features that could benefit from WS:
+
+1. **Slash bar live typing → server preview** — if we wanted to show the resolved sandwich-append text live as the user types (currently fire-and-forget on Enter). WS would avoid one POST per keystroke. Not currently planned.
+2. **Real-time multi-cursor** (one operator + one observer on the same session, both seeing each other's selection) — WS broadcast is the right primitive. Not planned either.
+3. **Bidirectional control plane** — pause/resume/cancel commands that need server ack within frame budget. Currently POST to `/api/sessions/:id/inbox` works; latency is ~10ms, well under perception.
+
+None of these are blocking pain points today. The bottleneck is B1-B5, not the protocol.
+
+### 8.4 Why not switch to WebSocket pre-emptively
+
+Switching SSE → WS to "future-proof" has costs:
+
+- **Reconnect logic**: the browser's `EventSource` handles network blip → reconnect → Last-Event-ID resume. With WS you write that yourself, including exponential backoff + cursor replay. Empirically a 50-100 LOC bug magnet.
+- **Cursor semantics**: the SSE spec defines `id:` lines that browsers honor. WS has no equivalent — you carry the cursor in your message payload, which works fine but is your code, not the spec's.
+- **Proxies / corporate networks**: Crumb's user is the operator running it locally — not a concern. But if Studio ever ships behind a proxy (e.g. a hosted demo), SSE traverses everything HTTP traverses. WS may not.
+- **Server stateless-ness**: SSE+POST means each HTTP request is independent. Crash recovery = restart server, clients reconnect. With WS the session is the connection — server crash means rebuild every accumulator from disk. Recoverable but more code.
+
+**Verdict**: SSE is the right choice for Studio's current load + reliability profile. The user's instinct ("Studio is interactive, just keep one socket open") is right that the connection should be persistent — and SSE _is_ persistent (one EventSource per session, lifetime measured in hours). It's not polling; it's a long-lived push channel. The "polling smell" the user noticed is actually the chokidar fs-watch fallback (filesystem-level, not network-level) and the react-query passive refetch (not active polling).
+
+### 8.5 What the protocol choice does NOT fix
+
+Critical clarification: **switching to WebSocket would not fix any of B1-B5.** They're memory-residency / pagination / I/O issues at the data layer, transport-agnostic:
+
+- B1 (backfill burst) — same 25MB whether sent over SSE or WS. Cursor pagination cuts it.
+- B2 (sessions list ships history) — same JSON whether returned by HTTP or WS message. Field stripping cuts it.
+- B3 (server `s.history` unbounded) — server memory, transport doesn't matter.
+- B4 (artifact `readFile` whole file) — disk I/O, transport doesn't matter.
+- B5 (peekSessionStart whole file) — disk I/O, transport doesn't matter.
+
+Fixing B1-B5 first is the right move; the SSE → WS migration (if ever) is a separate decision and lands cleaner on top of cursor-paginated data anyway.
+
+## 9. Frontier alignment
 
 - **Datadog APM trace ingest** caps initial fetch at 100 spans + lazy-load via cursor (`?next_cursor=<id>`). Crumb's transcript is the same shape — ULID is already a sortable cursor.
 - **Honeycomb event API** uses time-windowed pagination (`time_range` + `limit`) for similar reasons.
@@ -327,7 +402,7 @@ For the same 10-session load with the §6.5 sidebar projection, sessions list vi
 
 The current "all-history-on-connect" pattern is the same anti-pattern that cost Datadog's predecessors (Splunk, Loggly) cold-start latency in 2014–2016 — they all moved to cursor-based ingest by 2018. Crumb has the cursor (ULID) for free; just hasn't wired it.
 
-## 9. Linked pages
+## 10. Linked pages
 
 - `bagelcode-observability-gaps-2026-05-05.md` — sister metadata gap audit (closed §O1 / §O3 / §O5 / §O7 / §O8 by 2026-05-05 batch)
 - `bagelcode-session-deepdive-ritual-shipped-2026-05-05.md` — 2026-05-05 9-PR batch synthesis
