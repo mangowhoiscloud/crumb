@@ -228,6 +228,14 @@
           "enum": ["video", "screenshot", "text"],
           "description": "v0.3.0: classifies the source of researcher / verifier evidence for D5 anti-deception checks. researcher's step.research.video sets 'video'; planner-internal text-only research path uses 'text'."
         },
+        "adapter_substituted": {
+          "type": "boolean",
+          "description": "PR-VideoFlow-Round3 / PR-SubstitutionStamp (2026-05-06): true when the dispatcher swapped the configured adapter (provider-disabled gate / health probe / circuit-OPEN). Studio inbox + verifier audit summaries scan for this stamp + render the loud 'video research degraded to text-only' / 'actor unstable, fallback in effect' banner."
+        },
+        "intended_model": {
+          "type": "string",
+          "description": "PR-SubstitutionStamp (2026-05-06): when `adapter_substituted=true`, this preserves the binding's original model (what the user CONFIGURED) while `metadata.model` reflects the adapter that ACTUALLY ran. Maps to OpenTelemetry `gen_ai.request.model` semantics — the request specified one model, the response came from another. Pre-PR the incoherent triples like (claude-code, anthropic, gemini-3.1-pro-preview) observed in 01KQWJT1 came from stamping `binding.model` regardless of which adapter the dispatcher actually ran."
+        },
         "cache_key": {
           "type": "string",
           "description": "v0.3.0: sha256 of (video_ref + model + prompt_version) for the gemini-sdk adapter's replay cache. The SDK call itself is non-deterministic (model output varies); replay reads the existing transcript event verbatim instead of re-calling the network."
