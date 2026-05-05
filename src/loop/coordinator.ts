@@ -437,15 +437,29 @@ export async function runSession(opts: RunOptions): Promise<{ state: CrumbState 
       if (reducing) return;
       reducing = true;
       try {
-        while (reduceQueue.length > 0 && !state.done) {
-          const msg = reduceQueue.shift()!;
+        while (reduceQueue.length > 0) {
           // PR-G7-C — user.intervene / user.resume can unstop a session that
           // hit a budget cap. Clear the done flag BEFORE reducing so the
           // intervention's reducer case sees a live state and can spawn an
-          // actor. Without this the loop sits at done=true and ignores every
-          // user message (real footgun in 01KQNEYQT53P5JFGD0944NBZ9D where
-          // the verifier emitted handoff.rollback after token_exhausted but
-          // the rollback was queued and never reduced).
+          // actor.
+          //
+          // Task #61 fix (2026-05-05): the prior gate `!state.done` was
+          // checked at loop entry, so once the previous iteration set
+          // state.done=true the loop exited and never re-entered for a
+          // subsequent user.intervene / user.resume — the inner clear was
+          // dead code. Real footgun in 01KQNEYQT53P5JFGD0944NBZ9D + smoke
+          // 01KQVSE9PC where the verifier emitted handoff.rollback after
+          // token_exhausted and `crumb resume --force` appended user.resume
+          // post-replay; both events sat in the queue forever.
+          //
+          // New gate: peek the next message and let user.intervene /
+          // user.resume through even when state.done is set. All other
+          // events still respect the done flag (no new spawns once a
+          // budget cap fires unless the user explicitly resumes).
+          const peekKind = reduceQueue[0]!.kind;
+          const isUnblocker = peekKind === 'user.intervene' || peekKind === 'user.resume';
+          if (state.done && !isUnblocker) break;
+          const msg = reduceQueue.shift()!;
           if ((msg.kind === 'user.intervene' || msg.kind === 'user.resume') && state.done) {
             state = { ...state, done: false };
           }
