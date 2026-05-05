@@ -32,7 +32,13 @@ export type LiveEvent =
         done_reason?: string;
       };
     }
-  | { type: 'heartbeat'; ts: string };
+  | { type: 'heartbeat'; ts: string }
+  // PR-StudioSSE-LastEventId — emitted on serveStream connect when the
+  // browser's Last-Event-ID points at an event no longer in the server's
+  // in-memory window (e.g. after server restart or future B3 eviction).
+  // Client should fetch the missing range via /api/sessions/:id/transcript
+  // before consuming subsequent appends. See wiki §10.3.
+  | { type: 'gap'; session_id: string; last_known_id: string };
 
 export type Subscriber = (evt: LiveEvent) => void;
 
