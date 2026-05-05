@@ -191,6 +191,7 @@ each Rule fires deterministically; none can be argued around:
 | 10 | `verdict=PASS` && D5 cites a research lesson whose constraint isn't in src/** | cap `D1` at 3 + `reference_lesson_not_implemented` | bundle grep |
 | 11 | `verdict=PASS` && `qa.result.data.runtime_progress === 'stalled'` | cap `D2` at 3 + `runtime_stalled_under_input` | qa Stage 3 |
 | 12 | `verdict=PASS` && `runtime_resource_delta.leakSuspected === true` | cap `D6` at 3 + `runtime_resource_leak_suspected` | qa Stage 3 |
+| 13 | `verdict=PASS` && `runtime_invariants.playerBelowGround === true` | cap `D2` at 2 + `runtime_player_below_ground` | qa Stage 4 |
 
 Rules 6/8 fire upstream (Rule 6 = D1 floor on empty scenario; Rule 8 = builder
 artifact-emit gap). Cite the triggering ground truth in your D-evidence rather

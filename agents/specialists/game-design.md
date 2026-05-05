@@ -625,7 +625,33 @@ top of `physics.world.gravity.y`, not an override. Setting both to the
 same magnitude doubles effective gravity → `jump_velocity_y` peak height
 halves. Pick exactly one: world gravity for shared default, body gravity
 for per-entity differentiation. Mixing the two for the same value is
-always a bug.
+always a bug. Source-line proof: `phaser/src/physics/arcade/World.js#computeVelocity`
+~L1290 sums them.
+
+**(e) Manual y-clamp instead of ArcadePhysics collider.** The 01KQS37Z
+capybara session shipped with `Player.update()` doing
+`if (this.y >= this.groundY) { this.y = this.groundY; this.body.setVelocityY(0); }`
+to fake ground contact. Player visibly fell through ground on every
+hit-stop / GC pause. **Always use the canonical Phaser pattern**:
+
+1. `this.physics.add.staticGroup()` for the ground (a static body skips
+   integration each frame and only participates in overlap resolution).
+2. `this.physics.add.collider(player, ground)` — registers continuous
+   separation each physics step.
+3. `body.setMaxVelocityY(<terminal>)` (~2000 px/s for a 60s runner) —
+   caps fall velocity below `groundHeight / frameDelta` so AABB sweep
+   always sees overlap (canonical tunneling cap from Phaser docs).
+4. Read `body.blocked.down || body.touching.down` for grounded state —
+   never test `sprite.y` against a stored `groundY` constant.
+5. The visual ground TileSprite stays cosmetic; the invisible static
+   rectangle owns collision.
+
+This pattern surfaces in `wiki/references/bagelcode-phaser-ground-collision-2026-05-05.md`
+with Phaser source-line citations + community-thread URLs + cross-engine
+(Godot CharacterBody2D / Unity Rigidbody2D) analogue. The qa-check
+Stage 4 invariant probe (PR-Invariant) catches regressions automatically:
+`runtime_invariants.player_below_ground=true` on PASS verdicts triggers
+anti-deception Rule 13 (cap D2 at 2).
 
 ## §4.6 Mandatory commercial-polish ACs (v0.5 PR-Polish, BINDING)
 

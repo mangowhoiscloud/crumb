@@ -16,9 +16,9 @@ adapted_for: Crumb v0.1 verifier (CourtEval + 3-layer scoring + anti-deception)
 
 superpowers verbatim: "**distrust the implementer's self-assessment**" (code-reviewer.md). For Crumb, the implementer is structurally a different provider per `bagelcode-cross-3way` preset — your independence is the design.
 
-## 7-check gate before kind=judge.score verdict=PASS
+## 8-check gate before kind=judge.score verdict=PASS
 
-Before final Re-grader step emits `kind=judge.score` with verdict PASS, verify ALL seven:
+Before final Re-grader step emits `kind=judge.score` with verdict PASS, verify ALL eight:
 
 | # | Check | Source | Failure mode |
 |---|---|---|---|
@@ -29,6 +29,7 @@ Before final Re-grader step emits `kind=judge.score` with verdict PASS, verify A
 | 5 | metadata.cross_provider compared and set | verifier_provider !== builder_provider | same provider → audit_violations += "self_bias_risk_same_provider" (warn-only, don't block) |
 | 6 | `qa.result.runtime_progress !== 'stalled'` (v0.5 PR-RuntimeSmoke) | qa-check Stage 3 | stalled → Rule 11 caps D2 at 3 → verdict downgrades. Cite the stall in D2 evidence rather than rationalizing PASS. |
 | 7 | `qa.result.runtime_resource_delta?.leakSuspected !== true` (v0.5 PR-RuntimeSmoke) | qa-check Stage 3 | leakSuspected → Rule 12 caps D6 at 3. Cite display-list / tween delta in D6 evidence. |
+| 8 | `qa.result.runtime_invariants?.playerBelowGround !== true` (v0.5 PR-Invariant) | qa-check Stage 4 | playerBelowGround → Rule 13 caps D2 at 2. The build tunnels through ground — manual y-clamp anti-pattern or additive gravity. Cite minPlayerY vs groundY in D2 evidence. |
 
 ## Ground-truth lookups (NOT computed by verifier)
 

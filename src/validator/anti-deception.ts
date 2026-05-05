@@ -85,6 +85,11 @@ export interface QaResultLike {
     tweenDelta: number;
     leakSuspected: boolean;
   };
+  runtime_invariants?: {
+    groundY: number | null;
+    minPlayerY: number;
+    playerBelowGround: boolean;
+  };
 }
 
 export interface AntiDeceptionInput {
@@ -380,6 +385,26 @@ export function checkAntiDeception(input: AntiDeceptionInput): AntiDeceptionOutp
   ) {
     violations.push('runtime_resource_leak_suspected');
     scores.D6 = forceScore(scores.D6, 3, 'qa-check-effect');
+  }
+
+  // ── Rule 13 (v0.5 PR-Invariant) — runtime_player_below_ground ──────────
+  // qa-check Stage 4 tracks max(player.y) across the 3s stress phase. When
+  // the body's y exceeds ground baseline by more than 32 px tolerance, the
+  // build is tunneling through the ground (manual y-clamp anti-pattern OR
+  // additive body+world gravity overshoot). 01KQS37Z capybara is the
+  // regression case. Soft cap D2 at 2 — stricter than Rules 11/12 because
+  // a player passing through the floor is a more obvious deal-breaker than
+  // stalled progress or resource leak. Stage 4 is informational by default;
+  // CRUMB_QA_RUNTIME_STRICT=1 elevates the lint finding to exec_exit_code=1.
+  // See wiki/references/bagelcode-phaser-ground-collision-2026-05-05.md.
+  if (
+    scores.verdict === 'PASS' &&
+    input.qaResult?.runtime_invariants?.playerBelowGround === true &&
+    scores.D2 &&
+    scores.D2.score > 2
+  ) {
+    violations.push('runtime_player_below_ground');
+    scores.D2 = forceScore(scores.D2, 2, 'qa-check-effect');
   }
 
   // Recompute aggregate after force-corrections. With autoScores present, use

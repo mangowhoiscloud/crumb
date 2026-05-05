@@ -99,6 +99,17 @@ export const RuntimeResourceDeltaSchema = z
   .passthrough();
 
 /**
+ * v0.5 PR-Invariant — Stage 4 player-below-ground signal. See Rule 13.
+ */
+export const RuntimeInvariantsSchema = z
+  .object({
+    groundY: z.number().nullable(),
+    minPlayerY: z.number(),
+    playerBelowGround: z.boolean(),
+  })
+  .passthrough();
+
+/**
  * v0.4 Phase 7 — per-profile persistence smoke result.
  */
 export const PersistenceCheckSchema = z
@@ -254,6 +265,7 @@ export const QaResultDataSchema = z
     persistence_check: PersistenceCheckSchema.optional(),
     runtime_progress: z.enum(['ok', 'stalled', 'skipped']).optional(),
     runtime_resource_delta: RuntimeResourceDeltaSchema.optional(),
+    runtime_invariants: RuntimeInvariantsSchema.optional(),
     loc_own_bytes: z.number().int().nonnegative().optional(),
     bundle_file_count: z.number().int().positive().optional(),
     lint_findings: z.array(z.string()).optional(),

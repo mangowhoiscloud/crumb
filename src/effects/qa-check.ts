@@ -148,6 +148,22 @@ export interface QaResult {
     leakSuspected: boolean;
   };
   /**
+   * v0.5 PR-Invariant — Stage 4 player-below-ground signal. Compares the
+   * largest playerY observed during the 3 s stress phase against the
+   * scene's ground baseline (`game.tuning.world.ground_y` /
+   * `window.__GROUND_Y__` / `main.player.groundY`, in priority order).
+   * Threshold = `groundY + 32 px` tolerance (canonical body-sprite offset
+   * shifts during slide states + visual mascot offsets). Catches the
+   * 01KQS37Z capybara failure mode (manual y-clamp + additive gravity
+   * tunneling). When `playerBelowGround=true` and verdict=PASS, anti-
+   * deception Rule 13 caps D2 at 2.
+   */
+  runtime_invariants?: {
+    groundY: number | null;
+    minPlayerY: number;
+    playerBelowGround: boolean;
+  };
+  /**
    * Bundle bytes — for multi-file (`index.html` entry), this is the recursive sum
    * of every file under the bundle root. For a single-file artifact it is the
    * file's own size. Excludes CDN-loaded scripts (external URLs).
@@ -405,6 +421,7 @@ export async function runQaCheck(
   let phaserStartedViaControlsFallback: QaResult['phaser_started_via_controls_fallback'];
   let runtimeProgress: QaResult['runtime_progress'];
   let runtimeResourceDelta: QaResult['runtime_resource_delta'];
+  let runtimeInvariants: QaResult['runtime_invariants'];
   const requirePlaywright = process.env.CRUMB_QA_REQUIRE_PLAYWRIGHT === '1';
   const playwrightOptional = process.env.CRUMB_QA_PLAYWRIGHT_OPTIONAL === '1';
   // v0.5 PR-RuntimeSmoke — strict gate. Default off so adoption can ratchet
@@ -424,6 +441,7 @@ export async function runQaCheck(
     phaserStartedViaControlsFallback = smoke.phaserStartedViaControlsFallback;
     runtimeProgress = smoke.runtimeProgress;
     runtimeResourceDelta = smoke.runtimeResourceDelta;
+    runtimeInvariants = smoke.runtimeInvariants;
     if (smoke.firstInteraction === 'fail') {
       findings.push(`playwright smoke failed: ${smoke.reason ?? 'unknown'}`);
     }
@@ -446,6 +464,16 @@ export async function runQaCheck(
           `tweens +${runtimeResourceDelta.tweenDelta} after 3s stress — likely per-event ` +
           'add.particles() without destroy, or delayedCall queue not cleared on shutdown. ' +
           "See agents/specialists/game-design.md §4.7 + agents/builder.md DON'T (Phaser cleanup).",
+      );
+    }
+    if (runtimeInvariants?.playerBelowGround) {
+      findings.push(
+        `runtime invariant violated (Stage 4): player.y reached ${runtimeInvariants.minPlayerY} ` +
+          `(ground baseline ${runtimeInvariants.groundY ?? 'unknown'}; tolerance ±32 px) — ` +
+          'likely manual y-clamp anti-pattern in Player.update() instead of an ' +
+          'ArcadePhysics collider, OR additive body+world gravity tunneling through ground. ' +
+          'See wiki/references/bagelcode-phaser-ground-collision-2026-05-05.md + ' +
+          "agents/builder.md DON'T (manual y-clamp).",
       );
     }
   } catch (err) {
@@ -522,7 +550,9 @@ export async function runQaCheck(
   // when CRUMB_QA_RUNTIME_STRICT=1 a stalled/leaky runtime fails the build.
   const runtimeBlocks =
     runtimeStrict &&
-    (runtimeProgress === 'stalled' || runtimeResourceDelta?.leakSuspected === true);
+    (runtimeProgress === 'stalled' ||
+      runtimeResourceDelta?.leakSuspected === true ||
+      runtimeInvariants?.playerBelowGround === true);
   const allOk =
     lintPassed && !playwrightBlocks && !acFailed && !persistenceFailed && !runtimeBlocks;
 
@@ -546,6 +576,7 @@ export async function runQaCheck(
     ...(persistenceCheck ? { persistence_check: persistenceCheck } : {}),
     ...(runtimeProgress !== undefined ? { runtime_progress: runtimeProgress } : {}),
     ...(runtimeResourceDelta !== undefined ? { runtime_resource_delta: runtimeResourceDelta } : {}),
+    ...(runtimeInvariants !== undefined ? { runtime_invariants: runtimeInvariants } : {}),
     loc_own_bytes: bundleBytes,
     bundle_file_count: bundleFileCount,
     lint_findings: findings,
