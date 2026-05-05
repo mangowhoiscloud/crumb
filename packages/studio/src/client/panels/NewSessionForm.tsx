@@ -97,13 +97,13 @@ export function NewSessionForm({ adapters, onSpawned }: Props) {
   // video pipeline. PR-VideoFlow-Round2 grounding (2026-05-05) confirmed
   // YouTube URLs in `gemini -p` text aren't auto-ingested as video; only the
   // SDK's structured `Part(fileData.fileUri)` produces grounded D5 evidence.
-  // Toggle stays hidden until the SDK adapter is authenticated.
+  // The toggle is rendered always (so the feature is discoverable) but
+  // disabled with an inline guidance message until GEMINI_API_KEY (or
+  // GOOGLE_API_KEY) is exported and Studio is restarted.
   const geminiSdkAvailable = useMemo(
     () => installedAdapters.some((a) => a.id === 'gemini-sdk'),
     [installedAdapters],
   );
-  // Legacy alias kept locally to minimize JSX diff below.
-  const geminiAvailable = geminiSdkAvailable;
 
   const presetIsRunnable = (p: Preset): boolean =>
     p.requires.every((req) => installedAdapters.some((a) => a.id === req));
@@ -133,11 +133,12 @@ export function NewSessionForm({ adapters, onSpawned }: Props) {
       // src/dispatcher/preset-loader.ts → highest-priority overlay.
       const customized = Object.values(bindings).some((b) => b.harness || b.model);
       if (customized) body.bindings = bindings;
-      // v0.5 PR-Video — video_refs only when gemini is available AND
-      // toggle is on AND textarea has at least one non-empty line. Goal
-      // reducer flips state.goal_has_video_refs which routes researcher
-      // to the gemini-cli video path (Gemini 3.1 Pro native YouTube URL).
-      if (videoOn && geminiAvailable) {
+      // PR-VideoFlow-Round2 — video_refs only when gemini-sdk is
+      // authenticated AND toggle is on AND textarea has at least one
+      // non-empty line. Goal reducer flips state.goal_has_video_refs which
+      // routes researcher to the gemini-sdk video Part construction path
+      // (Gemini 3.1 Pro structured fileData.fileUri ingestion).
+      if (videoOn && geminiSdkAvailable) {
         const refs = videoRefsText
           .split('\n')
           .map((s) => s.trim())
@@ -222,51 +223,116 @@ export function NewSessionForm({ adapters, onSpawned }: Props) {
         })}
       </div>
 
-      {/* v0.5 PR-Video — gemini-only toggle. Hidden entirely when no
-          gemini adapter is installed + authed. Researcher actor routes
-          to the gemini-cli video path when refs[] non-empty (Gemini 3.1
-          Pro, native YouTube URL); else stays text-only via claude-local
-          / ambient. */}
-      {geminiAvailable && (
-        <div style={{ fontSize: 12 }}>
-          <label
+      {/* PR-VideoFlow-Round2 — Video research toggle is always rendered for
+          discoverability. When gemini-sdk is unauthenticated (no
+          GEMINI_API_KEY / GOOGLE_API_KEY env), the checkbox is disabled
+          and an inline hint explains how to enable. The researcher actor
+          routes to gemini-sdk's structured fileData.fileUri Part when refs
+          are non-empty (Gemini 3.1 Pro frame extraction); otherwise stays
+          text-only via claude-local. */}
+      <div style={{ fontSize: 12 }}>
+        <label
+          style={{
+            display: 'flex',
+            gap: 6,
+            alignItems: 'center',
+            color: geminiSdkAvailable ? 'var(--ink-muted)' : 'var(--ink-tertiary)',
+            cursor: geminiSdkAvailable ? 'pointer' : 'not-allowed',
+            opacity: geminiSdkAvailable ? 1 : 0.6,
+          }}
+          title={
+            geminiSdkAvailable
+              ? 'Researcher routes to gemini-sdk for structured video Part construction'
+              : 'Requires GEMINI_API_KEY (or GOOGLE_API_KEY) — see hint below'
+          }
+        >
+          <input
+            type="checkbox"
+            checked={videoOn && geminiSdkAvailable}
+            disabled={!geminiSdkAvailable}
+            onChange={(e) => setVideoOn(e.target.checked)}
+          />
+          <span>Video research (YouTube / mp4)</span>
+        </label>
+        {!geminiSdkAvailable && (
+          <div
             style={{
-              display: 'flex',
-              gap: 6,
-              alignItems: 'center',
+              marginTop: 'var(--space-1)',
+              padding: 'var(--space-2)',
+              border: '1px dashed var(--hairline)',
+              borderRadius: 'var(--r-sm)',
+              background: 'var(--surface-2)',
               color: 'var(--ink-muted)',
-              cursor: 'pointer',
+              fontSize: 11,
+              lineHeight: 1.45,
             }}
           >
-            <input
-              type="checkbox"
-              checked={videoOn}
-              onChange={(e) => setVideoOn(e.target.checked)}
-            />
-            <span>Video research (YouTube / mp4)</span>
-          </label>
-          {videoOn && (
-            <textarea
-              value={videoRefsText}
-              onChange={(e) => setVideoRefsText(e.target.value)}
-              rows={2}
-              placeholder="YouTube URLs or mp4 file paths, one per line"
-              style={{
-                marginTop: 'var(--space-1)',
-                width: '100%',
-                fontFamily: 'var(--font-mono)',
-                fontSize: 11,
-                padding: 'var(--space-2)',
-                border: '1px solid var(--hairline)',
-                borderRadius: 'var(--r-sm)',
-                background: 'var(--canvas)',
-                color: 'var(--ink)',
-                resize: 'vertical',
-              }}
-            />
-          )}
-        </div>
-      )}
+            Video research uses Gemini 3.1 Pro&apos;s native YouTube URL ingestion via the
+            Gemini SDK — gemini-cli has no video pipeline (
+            <a
+              href="https://github.com/google-gemini/gemini-cli/issues/1691"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: 'var(--primary)' }}
+            >
+              issue #1691
+            </a>
+            ), so the SDK is the only path that produces grounded video evidence.
+            <ol style={{ margin: 'var(--space-1) 0 0 var(--space-3)', paddingLeft: 0 }}>
+              <li>
+                Get a key at{' '}
+                <a
+                  href="https://aistudio.google.com/apikey"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: 'var(--primary)' }}
+                >
+                  aistudio.google.com/apikey
+                </a>
+                .
+              </li>
+              <li>
+                Export it before launching Studio:{' '}
+                <code
+                  style={{
+                    fontFamily: 'var(--font-mono)',
+                    background: 'var(--canvas)',
+                    padding: '0 4px',
+                    borderRadius: 2,
+                  }}
+                >
+                  export GEMINI_API_KEY=…
+                </code>{' '}
+                (or <code style={{ fontFamily: 'var(--font-mono)' }}>GOOGLE_API_KEY</code>).
+              </li>
+              <li>
+                Restart Studio. The Adapters panel should show <em>Gemini SDK</em> as
+                authenticated.
+              </li>
+            </ol>
+          </div>
+        )}
+        {videoOn && geminiSdkAvailable && (
+          <textarea
+            value={videoRefsText}
+            onChange={(e) => setVideoRefsText(e.target.value)}
+            rows={2}
+            placeholder="YouTube URLs (watch / shorts / youtu.be), one per line"
+            style={{
+              marginTop: 'var(--space-1)',
+              width: '100%',
+              fontFamily: 'var(--font-mono)',
+              fontSize: 11,
+              padding: 'var(--space-2)',
+              border: '1px solid var(--hairline)',
+              borderRadius: 'var(--r-sm)',
+              background: 'var(--canvas)',
+              color: 'var(--ink)',
+              resize: 'vertical',
+            }}
+          />
+        )}
+      </div>
 
       <details
         style={{ fontSize: 12 }}
