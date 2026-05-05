@@ -437,7 +437,8 @@ export class GeminiSdkAdapter implements Adapter {
       to: 'researcher',
       data: {
         stage: 'video-extraction-complete',
-        reason: 'video Part construction done — claude-local Stage 2 picks up for named-game lock-in + wiki + 3-lesson synthesis grounded in step.research.video evidence_refs',
+        reason:
+          'video Part construction done — claude-local Stage 2 picks up for named-game lock-in + wiki + 3-lesson synthesis grounded in step.research.video evidence_refs',
         evidence_count: evidenceIds.length,
         evidence_refs: evidenceIds,
       },
