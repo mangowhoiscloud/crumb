@@ -335,6 +335,41 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
           ...(pointerFallback ? { pointer_fallback: true } : {}),
         };
       }
+      // PR-VideoFlow-Round3 (2026-05-05) — engine-agnostic boot probe pickup.
+      // Builder MAY declare `data.engine` + `data.boot_predicate` +
+      // `data.scene_running_predicate` so qa-check Stage 1+2 evaluate the
+      // builder's actual runtime signals (Three.js / Babylon / vanilla canvas)
+      // instead of Phaser-only globals. Trivial predicates (return true / 1==1
+      // / etc) are dropped at capture time — anti-deception Rule 14
+      // (boot_predicate_trivial) catches forgery on judge.score time too.
+      const buildData = (event.data ?? {}) as Record<string, unknown>;
+      const bootHintRaw = {
+        engine: typeof buildData.engine === 'string' ? buildData.engine : undefined,
+        boot_predicate:
+          typeof buildData.boot_predicate === 'string' ? buildData.boot_predicate : undefined,
+        scene_running_predicate:
+          typeof buildData.scene_running_predicate === 'string'
+            ? buildData.scene_running_predicate
+            : undefined,
+      };
+      const isTrivialPredicate = (p?: string): boolean => {
+        if (!p) return false;
+        const stripped = p.replace(/\s+/g, '').toLowerCase();
+        if (stripped.length === 0 || stripped.length > 500) return true;
+        // Common forgery patterns: literals + tautologies + zero-information returns.
+        return /^(true|!?!?[01]|[01]==[01]|[01]===[01]|!!\d+)$/.test(stripped);
+      };
+      const cleanBootHint =
+        !isTrivialPredicate(bootHintRaw.boot_predicate) &&
+        !isTrivialPredicate(bootHintRaw.scene_running_predicate)
+          ? {
+              ...(bootHintRaw.engine ? { engine: bootHintRaw.engine } : {}),
+              ...(bootHintRaw.boot_predicate ? { boot_predicate: bootHintRaw.boot_predicate } : {}),
+              ...(bootHintRaw.scene_running_predicate
+                ? { scene_running_predicate: bootHintRaw.scene_running_predicate }
+                : {}),
+            }
+          : undefined;
       effects.push({
         type: 'qa_check',
         artifact: artifactPath,
@@ -352,6 +387,12 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
         // v0.5 PR-Controls — forward controls so qa-runner's Stage-2 fallback
         // can synthesize keypresses / canvas clicks for MenuScene-first games.
         ...(next.task_ledger.controls ? { controls: next.task_ledger.controls } : {}),
+        // PR-VideoFlow-Round3 — forward engine-agnostic boot predicates
+        // when builder declared them (otherwise undefined → Phaser-hardcoded
+        // fallback in qa-check-playwright Stage 1+2).
+        ...(cleanBootHint && Object.keys(cleanBootHint).length > 0
+          ? { boot_hint: cleanBootHint }
+          : {}),
       });
       break;
     }

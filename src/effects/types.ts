@@ -154,4 +154,16 @@ export interface QaCheckEffect {
    * §4.5. Empty / undefined → no fallback (legacy behavior).
    */
   controls?: { start?: string[]; pointer_fallback?: boolean };
+  /**
+   * PR-VideoFlow-Round3 (2026-05-05) — engine-agnostic boot probe contract.
+   * Builders declare `engine` + `boot_predicate` + `scene_running_predicate`
+   * on the `kind=build` event so qa-check verifies ANY engine (Phaser /
+   * Three.js / Babylon / vanilla canvas) without hardcoding global names.
+   * Reducer's `build` case captures these from `event.data` and forwards to
+   * the qa-check effect; runQaCheck threads them into runPlaywrightSmoke.
+   * When omitted (legacy spec / Phaser-only sessions), Stage 1 + Stage 2
+   * fall back to PHASER_BOOTED_PROBE / SCENE_RUNNING_PROBE.
+   * See agents/specialists/game-design.md §1 + agents/builder.md.
+   */
+  boot_hint?: { engine?: string; boot_predicate?: string; scene_running_predicate?: string };
 }

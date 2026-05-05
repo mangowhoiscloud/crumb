@@ -231,25 +231,82 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
       // Pre-spawn adapter health probe (cached per adapter, ≤2s, no I/O on
       // happy path). Spawning a 60KB sandwich at a missing/unauthenticated
       // adapter wastes 5-15s before exit 1 and burns the circuit-breaker.
-      // When unhealthy: emit kind=note with the probe reason and substitute
-      // claude-local (the universal default fallback). Skipped when the
-      // configured adapter is already claude-local — a missing claude binary
-      // means the user has nothing to fall back to anyway.
+      //
+      // PR-VideoFlow-Round3 (2026-05-05) — observability O13/O14:
+      //   O13: silent substitution → loud kind=audit on the transcript +
+      //        `metadata.adapter_substituted=true` stamp on the note. Pre-fix
+      //        the substitution went out as deterministic kind=note which the
+      //        Studio inbox + verifier audit summaries muted, so the user
+      //        couldn't see "video research silently failed" until they read
+      //        researcher's emitted self-confession (smoke 01KQVA61).
+      //   O14: when CRUMB_REQUIRE_VIDEO_ADAPTER=1 AND the configured adapter
+      //        is the video research path (gemini-sdk) AND it's unhealthy →
+      //        terminate the session with done(video_adapter_unavailable)
+      //        instead of substituting. Researcher would otherwise route to
+      //        claude-local and hallucinate "video evidence" (no D5 grounding).
+      //        Strict mode is opt-in so existing sessions don't break — set
+      //        for video-research presets in CI / production demos.
+      // Skipped when configured adapter is already claude-local (universal
+      // fallback) or mock (deterministic, always healthy).
       if (adapterId !== 'claude-local' && adapterId !== 'mock') {
         const health = await probeAdapter(adapterId);
         if (!health.healthy) {
+          const isVideoAdapter = adapterId === 'gemini-sdk';
+          const strictVideo = isVideoAdapter && process.env.CRUMB_REQUIRE_VIDEO_ADAPTER === '1';
+          if (strictVideo) {
+            // O14 — strict mode: terminate the session instead of silent fallback.
+            await deps.writer.append({
+              session_id: deps.sessionId,
+              from: 'system',
+              kind: 'audit',
+              body: `video_adapter_unavailable: gemini-sdk unhealthy (${health.reason}) and CRUMB_REQUIRE_VIDEO_ADAPTER=1 — terminating session instead of substituting claude-local (would hallucinate D5 video evidence).`,
+              data: {
+                actor: effect.actor,
+                configured_adapter: adapterId,
+                reason: health.reason,
+                strict_mode: 'CRUMB_REQUIRE_VIDEO_ADAPTER',
+                violation: 'video_adapter_unavailable',
+              },
+              metadata: {
+                deterministic: true,
+                tool: 'adapter-health-probe@v1',
+                audit_violations: ['video_adapter_unavailable'],
+              },
+            });
+            // Surface as kind=done so the loop watchdog stops the session.
+            await deps.writer.append({
+              session_id: deps.sessionId,
+              from: 'system',
+              kind: 'done',
+              body: 'video_adapter_unavailable',
+            });
+            return;
+          }
+          // O13 — loud audit emit (was deterministic kind=note pre-fix).
           await deps.writer.append({
             session_id: deps.sessionId,
             from: 'system',
-            kind: 'note',
-            body: `adapter ${adapterId} unhealthy (${health.reason}) — substituting claude-local for actor ${effect.actor}`,
+            kind: 'audit',
+            body: `adapter ${adapterId} unhealthy (${health.reason}) — substituting claude-local for actor ${effect.actor}${
+              isVideoAdapter
+                ? ' (video research will run in TEXT-ONLY mode; D5 evidence_kind will be "text" not "video"; set CRUMB_REQUIRE_VIDEO_ADAPTER=1 to terminate instead of substitute)'
+                : ''
+            }`,
             data: {
               actor: effect.actor,
               configured_adapter: adapterId,
               substituting_adapter: 'claude-local',
               reason: health.reason,
+              ...(isVideoAdapter ? { degrades_evidence_kind: 'video → text' } : {}),
             },
-            metadata: { deterministic: true, tool: 'adapter-health-probe@v1' },
+            metadata: {
+              deterministic: true,
+              tool: 'adapter-health-probe@v1',
+              adapter_substituted: true,
+              audit_violations: isVideoAdapter
+                ? ['video_adapter_substituted_to_text_only']
+                : ['adapter_substituted'],
+            },
           });
           adapterId = 'claude-local';
         }

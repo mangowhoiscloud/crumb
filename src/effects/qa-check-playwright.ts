@@ -126,6 +126,37 @@ export interface ControlsHint {
   pointer_fallback?: boolean;
 }
 
+/**
+ * PR-VideoFlow-Round3 (2026-05-05) — engine-agnostic boot probe contract.
+ *
+ * Builders declare the engine + boot signals on the `kind=build` event so
+ * qa-check can verify ANY engine (Phaser / Three.js r170 / Babylon 7.x /
+ * vanilla canvas) without hardcoding global names. When the builder emits
+ * `data.boot_predicate` + `data.scene_running_predicate`, Stage 1 / Stage 2
+ * evaluate those JS expressions via `page.evaluate(...)` instead of the
+ * Phaser-specific PHASER_BOOTED_PROBE / SCENE_RUNNING_PROBE.
+ *
+ * Predicates MUST be:
+ *   - pure JS expressions returning boolean (no `return`, no statements)
+ *   - side-effect free
+ *   - ≤500 chars
+ *   - non-trivial (anti-deception Rule blocks `true` / `1==1` / etc)
+ *
+ * When omitted (legacy spec, pre-Round3 transcripts), falls back to the
+ * Phaser-hardcoded default — backward compat for v0.3-v0.5 sessions.
+ *
+ * See agents/specialists/game-design.md §1 + agents/builder.md engine
+ * examples for the canonical predicate templates per engine.
+ */
+export interface BootHint {
+  /** e.g. "phaser@3.80", "three@r170", "babylon@7.x". Informational. */
+  engine?: string;
+  /** "lib loaded + game alive" predicate — Stage 1. */
+  boot_predicate?: string;
+  /** "frame loop ticking" predicate — Stage 2. */
+  scene_running_predicate?: string;
+}
+
 const NAV_TIMEOUT_MS = 5000;
 const CANVAS_TIMEOUT_MS = 5000;
 // Stage 1 — Phaser.Game.isBooted gate (lib + module chain loaded). Tighter
@@ -364,9 +395,22 @@ export const RUNTIME_SAMPLE_PROBE = `(() => {
   return { tweens, displayList, scrollX, scrollY, playerX, playerY, score, groundY };
 })()`;
 
+/**
+ * PR-VideoFlow-Round3 — wrap a builder-declared predicate so it can be
+ * passed to `page.waitForFunction()` without requiring global Phaser. The
+ * predicate body is treated as a JS expression returning boolean; we wrap
+ * in an IIFE + try/catch so a runtime throw inside the expression resolves
+ * to `false` instead of crashing the probe (matches PHASER_BOOTED_PROBE
+ * brute-force walk's failure handling).
+ */
+function wrapBuilderPredicate(expr: string): string {
+  return `(() => { try { return !!(${expr}); } catch { return false; } })()`;
+}
+
 export async function runPlaywrightSmoke(
   artifactPath: string,
   controls?: ControlsHint,
+  bootHint?: BootHint,
 ): Promise<PlaywrightSmokeResult> {
   // Dynamic import so qa-check.ts can detect the missing-dep case via a single
   // catch block. The string is built at runtime so `tsc --noEmit` doesn't
@@ -423,30 +467,42 @@ export async function runPlaywrightSmoke(
         };
       }
 
-      // Stage 1 — wait for Phaser.Game.isBooted. Cheaper signal: confirms
-      // the lib + ES module chain loaded even when scenes haven't yet
-      // transitioned to RUNNING. Surfaced separately on the result so the
-      // verifier can distinguish "lib boot fail" (D2=0 hard) from "lib
-      // booted but scene boot slow" (still D2=0 by ground truth, but
-      // verifier's CourtEval has explicit lib-alive evidence).
+      // Stage 1 — wait for "lib + game alive". When the builder declared a
+      // `boot_predicate` (PR-VideoFlow-Round3, engine-agnostic path), we
+      // evaluate that — supports Phaser / Three.js / Babylon / vanilla
+      // uniformly. Otherwise fall back to the Phaser-hardcoded
+      // PHASER_BOOTED_PROBE (legacy / Phaser-only sessions). Surfaced
+      // separately on the result so the verifier's CourtEval can
+      // distinguish "lib boot fail" (D2=0 hard) from "lib booted but
+      // scene boot slow" (still D2=0 by ground truth, but explicit
+      // lib-alive evidence on hand).
+      const stage1Probe =
+        bootHint?.boot_predicate && bootHint.boot_predicate.length > 0
+          ? wrapBuilderPredicate(bootHint.boot_predicate)
+          : PHASER_BOOTED_PROBE;
       let phaserBooted = false;
       try {
-        await page.waitForFunction(PHASER_BOOTED_PROBE, {
-          timeout: PHASER_BOOTED_TIMEOUT_MS,
-        });
+        await page.waitForFunction(stage1Probe, { timeout: PHASER_BOOTED_TIMEOUT_MS });
         phaserBooted = true;
       } catch {
         /* Stage 2 will catch + report; Stage 1 staying false is just info. */
       }
 
-      // Stage 2 — at least one scene reached SYS.RUNNING(5). Failures here
-      // with phaserBooted=true usually mean the first scene is waiting on
-      // input (MenuScene) — try the spec.controls fallback synthesis before
-      // declaring fail (v0.5 PR-Controls).
+      // Stage 2 — "frame loop ticking" predicate. Builder-declared
+      // `scene_running_predicate` (PR-VideoFlow-Round3) for the engine-
+      // agnostic path; otherwise fall back to SCENE_RUNNING_PROBE
+      // (Phaser SYS.RUNNING(5)). Failures here with phaserBooted=true
+      // usually mean the first scene is waiting on input (MenuScene) — try
+      // the spec.controls fallback synthesis before declaring fail
+      // (v0.5 PR-Controls).
+      const stage2Probe =
+        bootHint?.scene_running_predicate && bootHint.scene_running_predicate.length > 0
+          ? wrapBuilderPredicate(bootHint.scene_running_predicate)
+          : SCENE_RUNNING_PROBE;
       let phaserSceneRunning = false;
       let phaserStartedViaControlsFallback = false;
       try {
-        await page.waitForFunction(SCENE_RUNNING_PROBE, {
+        await page.waitForFunction(stage2Probe, {
           timeout: SCENE_RUNNING_TIMEOUT_MS,
         });
         phaserSceneRunning = true;
@@ -481,7 +537,7 @@ export async function runPlaywrightSmoke(
         }
         if (inputAttempted) {
           try {
-            await page.waitForFunction(SCENE_RUNNING_PROBE, {
+            await page.waitForFunction(stage2Probe, {
               timeout: CONTROLS_FALLBACK_RETRY_MS,
             });
             phaserSceneRunning = true;
@@ -650,7 +706,7 @@ export async function runPlaywrightSmoke(
             timeout: CANVAS_TIMEOUT_MS,
             state: 'attached',
           });
-          await page.waitForFunction(SCENE_RUNNING_PROBE, {
+          await page.waitForFunction(stage2Probe, {
             timeout: SCENE_RUNNING_TIMEOUT_MS,
           });
           pwaOffline = offlineErrors.length === 0 && offlineConsole.length === 0 ? 'ok' : 'fail';

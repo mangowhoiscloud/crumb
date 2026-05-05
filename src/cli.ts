@@ -715,6 +715,37 @@ async function cmdResume(args: ParsedArgs): Promise<void> {
   const idleTimeoutMs = Number(args.flags.get('idle-timeout') ?? 60_000);
   const perSpawnTimeoutFlag = args.flags.get('per-spawn-timeout');
   const perSpawnTimeoutMs = perSpawnTimeoutFlag ? Number(perSpawnTimeoutFlag) : undefined;
+
+  // PR-VideoFlow-Round3 (2026-05-05) — when re-entering a `done` session
+  // with --force, append a `user.resume` event so the coordinator's reducer
+  // clears state.done=false (coordinator.ts:401-403) and the next reduce
+  // pass sees a live state. Without this, runSession() spins up watchdog
+  // + dispatcher, but the very first state-derivation has done=true →
+  // drainReduce immediately calls finish() → no progress. The auto-emit
+  // is the missing piece that makes "wall_clock_exhausted retry" actually
+  // pick up where the session left off (typical case: builder mid-PWA when
+  // the 60min cap fired in 01KQVSE9PC; with the new 5h cap + force resume
+  // + this user.resume kick the session can run to verdict=PASS).
+  if (state.done && force) {
+    // eslint-disable-next-line no-console
+    console.log(
+      `[resume] --force on done(${state.last_message?.body ?? '?'}) — emitting kind=user.resume to clear done flag and re-enter reducer`,
+    );
+    const { ulid } = await import('ulid');
+    const ts = new Date().toISOString();
+    const resumeEvent = JSON.stringify({
+      id: ulid(),
+      ts,
+      session_id: state.session_id,
+      from: 'user',
+      kind: 'user.resume',
+      body: `--force resume after ${state.last_message?.body ?? 'done'} — continue from current artifacts`,
+      data: { reason: 'force_resume_after_done' },
+      metadata: { deterministic: true, tool: 'cmdResume@v1' },
+    });
+    const { appendFile } = await import('node:fs/promises');
+    await appendFile(transcriptPath, resumeEvent + '\n', 'utf-8');
+  }
   // eslint-disable-next-line no-console
   console.log(
     `[resume] re-entering session=${state.session_id} adapter=${adapterOverride ?? '(preset or ambient)'} force=${force}`,

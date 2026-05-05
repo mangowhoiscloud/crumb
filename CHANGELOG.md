@@ -4,6 +4,35 @@ All notable changes to Crumb are documented here. Format: [Keep a Changelog 1.1.
 
 ## [Unreleased]
 
+### Added — PR-VideoFlow-Round3 (qa-runner predicate + observability + audio + force-resume) (2026-05-05)
+
+Bundled follow-up to PR #230 covering 4 distinct gaps surfaced by the live HSR smoke (transcript 01KQVSE9PC):
+
+**A — qa-runner spec-driven boot predicate** (engine-agnostic verification)
+- New `BootHint` interface (`src/effects/qa-check-playwright.ts`) — `{engine, boot_predicate, scene_running_predicate}`. Builders declare engine + boot signals on `kind=build` event; `runPlaywrightSmoke` evaluates the spec predicate via `page.waitForFunction` (wrapped in try/catch IIFE) when present, else falls back to PHASER_BOOTED_PROBE / SCENE_RUNNING_PROBE (legacy / Phaser-only sessions).
+- `QaCheckEffect.boot_hint?` plumbed through `runQaCheck` → `runQaCheckWithTimeout` → `runPlaywrightSmoke`.
+- Reducer's `case 'build'` extracts `event.data.{engine, boot_predicate, scene_running_predicate}` and forwards via the qa_check effect. Trivial-predicate guard rejects `true / 1==1 / !!1 / [01]==[01]` patterns at capture time (anti-deception layer + reducer pre-filter).
+- Solves the live smoke failure mode where Profile D (Three.js r170) build was spec-conformant but un-verifiable — qa-runner Phaser-hardcoded probes don't see Three.js globals. The verifier identified this as the root cause; this PR provides the corrective infrastructure. Phaser sessions stay backward-compatible (no schema change required for legacy spec).
+
+**B — Adapter health-probe observability O13/O14**
+- `dispatcher/live.ts` substitution path emits `kind=audit` (was deterministic `kind=note` — silently muted in Studio inbox + verifier audit summaries) with `metadata.adapter_substituted=true` + `audit_violations: ['adapter_substituted']`. Video adapter case adds `audit_violations: ['video_adapter_substituted_to_text_only']` + degradation note in body.
+- O14 strict mode — `CRUMB_REQUIRE_VIDEO_ADAPTER=1` + gemini-sdk unhealthy → emit `kind=audit` + immediate `kind=done(video_adapter_unavailable)` instead of falling back to claude-local. Prevents researcher hallucinating "video evidence" when no D5 grounding is possible. Opt-in for video-research presets / CI / production demos.
+- New `Metadata.adapter_substituted?: boolean` (`src/protocol/types.ts`) — Studio inbox + verifier audit summary scan for this stamp + render the loud "video research degraded to text-only" / "actor unstable, fallback in effect" banner.
+
+**C — Stable Audio 2.5 + ElevenLabs SFX v2 adapter (standalone module, wiring deferred)**
+- New `src/dispatcher/audio-runner.ts` (~280 LOC) with `runAudioGenerate(req, deps)` entry point. Supports BGM (Stable Audio 2.5 via Replicate, $0.20/track, "fully licensed dataset, commercially safe") + SFX (ElevenLabs Sound Effects v2, royalty-free Creator+ plan, ≤30s 48kHz mp3).
+- Auth: `REPLICATE_API_TOKEN` (BGM) + `ELEVENLABS_API_KEY` (SFX). Strict mode `CRUMB_REQUIRE_AUDIO_ADAPTER=1` terminates session if missing; loose mode (default) emits `kind=audit` + continues so builder's existing Web Audio synth fills the gap.
+- Cache_key dedup = sha256(provider + model + prompt + seed + duration_s). Replay scans transcript for `kind=artifact.created` + matching cache_key → reuses asset path, no API call. Same pattern as gemini-sdk researcher.
+- Anti-deception: only `system` actor emits `kind=artifact.created` with `tool='audio-runner@v1'`. LLM forgery caught by existing `system_actor_forge` rule.
+- **Wiring deferred** — reducer doesn't yet emit `audio_generate` effect. Activation requires envelope §1 cap raise (500KB → 1MB) + `spec.data.audio_provider` field + builder integration (`<audio>` tag generation). Tracked in next PR per `wiki/synthesis/bagelcode-game-music-production-2026-05-05.md` decision-pending matrix. Knip excludes the file from unused-files check until wiring lands.
+
+**D — `crumb resume --force` auto-emits user.resume to clear done flag**
+- Pre-fix: `crumb resume <id> --run --force` re-derived state with `done=true` then called `runSession()`, but the coordinator's `drainReduce` immediately called `finish()` because state.done=true → no progress. The mechanism for clearing done existed (coordinator.ts:401-403 — user.intervene/user.resume reset done) but cmdResume didn't trigger it.
+- Fix: `--force` flag now appends a `kind=user.resume` event to transcript before runSession() so the next reduce pass sees the kick + clears done. Body explains the reason (`force_resume_after_done`).
+- Direct fix for the user's "이어할 수 있겠어?" — `crumb resume 01KQVSE9PC8522CBHE2DYV991Y --run --force` should now actually pick up where the wall_clock_exhausted session left off, with the new 5h cap providing the runway.
+
+581 tests pass (2 pre-existing flakes, both pass in isolation), lint/format/typecheck/build clean.
+
 ### Changed — v1.1.0 release: video flow + packaging + UX polish (2026-05-05)
 
 Cumulative bump from 1.0.0. Headline = video research path now actually grounded (PR #228 retraction + Round 2 SDK re-introduction). Companion fixes for Studio waterfall time-axis bug, weak-language cues that pull LLM toward "good-enough" quality, and standard publish metadata.
