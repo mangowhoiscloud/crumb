@@ -65,6 +65,11 @@ export function buildAdapterEnv(req: SpawnRequest): NodeJS.ProcessEnv {
     // full transcript. Hard isolation against framing / anchor / preference
     // leakage biases. See [[bagelcode-verifier-context-isolation-2026-05-03]].
     ...(req.judgeInputPath ? { CRUMB_JUDGE_INPUT_PATH: req.judgeInputPath } : {}),
+    // v0.5 PR-LeakAudit P3 — planner-lead Phase B minimal-context bundle.
+    // Mirror of CRUMB_JUDGE_INPUT_PATH (verifier hard isolation) for the
+    // planner-lead resume path. Sandwich reads this instead of re-reading
+    // the full transcript. Set only on phase-B planner-lead spawns.
+    ...(req.plannerInputPath ? { CRUMB_PLAN_INPUT_PATH: req.plannerInputPath } : {}),
     // v0.5 PR-Inbox-Console — Tier 3 pairing. csv of user.* event ids drained
     // at spawn-start; `crumb event`'s stampEnvMetadata stamps them onto every
     // emission so the studio inbox panel groups actor responses under the

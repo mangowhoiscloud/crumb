@@ -102,17 +102,36 @@ describe('QaResultDataSchema', () => {
 });
 
 describe('HandoffRequestedDataSchema', () => {
-  it('rejects retired actor names — the schema is the firewall', () => {
-    const fail = HandoffRequestedDataSchema.safeParse({ to: 'engineering-lead' });
-    expect(fail.success).toBe(false);
+  // PR-LeakAudit P4 — `to` lives on the ENVELOPE, not in `data`. Pre-fix the
+  // schema required `data.to`; that contradicted the canonical emit form
+  // (`{kind:"handoff.requested", to:"builder", data:{...}}`) and produced
+  // 3+ false-positive audit entries per session (01KQV4CC). Validation of
+  // `to` is now ajv envelope's job; this schema validates the descriptive
+  // metadata under `data` (next_expected / payload / summary).
+  it('accepts an empty data block (the canonical case — `to` lives on envelope)', () => {
+    expect(HandoffRequestedDataSchema.safeParse({}).success).toBe(true);
+  });
 
-    const ok = HandoffRequestedDataSchema.safeParse({ to: 'builder' });
-    expect(ok.success).toBe(true);
+  it('accepts descriptive payload fields', () => {
+    const r = HandoffRequestedDataSchema.safeParse({
+      next_expected: 'qa.result',
+      payload: { artifact_root: 'artifacts/game/' },
+      summary: 'spec sealed',
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it('passthrough preserves unknown fields (forward-compat)', () => {
+    const r = HandoffRequestedDataSchema.safeParse({
+      next_expected: 'qa.result',
+      future_field: 'whatever',
+    });
+    expect(r.success).toBe(true);
   });
 });
 
 describe('ArtifactCreatedDataSchema', () => {
-  it('accepts canonical artifact entry', () => {
+  it('accepts canonical artifact entry (data form)', () => {
     const r = ArtifactCreatedDataSchema.safeParse({
       path: 'artifacts/spec.md',
       sha256: 'd5152a85'.padEnd(64, '0'),
@@ -120,6 +139,13 @@ describe('ArtifactCreatedDataSchema', () => {
       role: 'spec',
     });
     expect(r.success).toBe(true);
+  });
+
+  // GAP-7 (PR-LeakAudit audit) — envelope-only emit leaves data empty.
+  // Pre-fix this case produced a false-positive `artifact.created_data_schema_invalid`
+  // audit on every envelope emit. Now: empty data parses cleanly.
+  it('accepts an empty data block (envelope-only emit form)', () => {
+    expect(ArtifactCreatedDataSchema.safeParse({}).success).toBe(true);
   });
 
   it('rejects an unknown role', () => {

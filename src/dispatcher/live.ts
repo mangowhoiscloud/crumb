@@ -398,6 +398,14 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
         effect.actor === 'verifier'
           ? await buildVerifierInputBundle(deps.transcriptPath, deps.sessionDir)
           : undefined;
+      // PR-LeakAudit P3 — planner-lead Phase B context isolation. Cheap
+      // probe (line-scan for "step.research") decides whether a bundle is
+      // needed; Phase A spawns skip the build. See buildPlannerInputBundle
+      // for the projection rules + frontier-alignment citations.
+      const plannerInputPath =
+        effect.actor === 'planner-lead' && (await plannerNeedsBundle(deps.transcriptPath))
+          ? await buildPlannerInputBundle(deps.transcriptPath, deps.sessionDir)
+          : undefined;
 
       // v0.4.3 — open the spawn log file *before* the spawn so the studio's
       // Logs tab can live-tail stdout/stderr while the spawn runs. The
@@ -494,6 +502,7 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
           harness: binding?.harness,
           ...(builderProvider ? { builderProvider } : {}),
           ...(judgeInputPath ? { judgeInputPath } : {}),
+          ...(plannerInputPath ? { plannerInputPath } : {}),
         });
       } finally {
         timers.cleanup();
@@ -970,6 +979,99 @@ export async function buildVerifierInputBundle(
   ordered.push(...allMatching);
   await writeFile(outPath, ordered.join('\n') + (ordered.length > 0 ? '\n' : ''), 'utf-8');
   return outPath;
+}
+
+/**
+ * v0.5 PR-LeakAudit P3 — planner-lead Phase B hard input isolation.
+ *
+ * Planner-lead's Phase B (resumed after researcher handoff) was the largest
+ * single token leak in the pipeline (23-30K out per spawn / $1.89-$2.19;
+ * regression at 01KQS37Z + 01KQV4CC). The sandwich literally instructed the
+ * actor to "re-read transcript.jsonl from scratch" (planner-lead.md:112);
+ * the actor read the entire history including researcher tool noise.
+ *
+ * This bundle projects the transcript down to the minimum context a Phase-B
+ * planner needs to write spec.md + DESIGN.md + tuning.json:
+ *   - latest goal
+ *   - latest step.socratic (if any — Phase A's Q&A)
+ *   - latest step.concept (Phase A's concept lock)
+ *   - latest step.research (researcher's synthesis — NOT step.research.video
+ *     frames; those would re-introduce the tool-noise leak)
+ *   - latest user.intervene (operator may have steered between Phase A and B)
+ *
+ * Empty when the transcript has no step.research yet (Phase A cold path —
+ * planner-lead's first wake reads only `goal` and the static sandwich).
+ *
+ * Frontier alignment: same pattern as Anthropic claude-code "Each Agent
+ * invocation starts fresh" (constants/AgentTool/runAgent.ts) + LangGraph
+ * subgraph state schemas + Magentic-One "orchestrator clears agents'
+ * contexts" + TradingAgents "extract only what you need" + kiki-appmaker
+ * PROGRESS.md resume pointer.
+ */
+const PLANNER_INPUT_LATEST_KINDS = new Set([
+  'goal',
+  'step.socratic',
+  'step.concept',
+  'step.research',
+]);
+const PLANNER_INPUT_ALL_KINDS = new Set(['user.intervene']);
+
+export async function buildPlannerInputBundle(
+  transcriptPath: string,
+  sessionDir: string,
+): Promise<string> {
+  const outDir = resolve(sessionDir, 'agent-workspace', 'planner-lead');
+  await mkdir(outDir, { recursive: true });
+  const outPath = resolve(outDir, 'plan-input.jsonl');
+  if (!existsSync(transcriptPath)) {
+    await writeFile(outPath, '', 'utf-8');
+    return outPath;
+  }
+  const raw = await readFile(transcriptPath, 'utf-8');
+  const lines = raw.split('\n').filter((l) => l.trim().length > 0);
+  const latestByKind = new Map<string, string>();
+  const allMatching: string[] = [];
+  for (const line of lines) {
+    let evt: { kind?: string } | null = null;
+    try {
+      evt = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!evt || typeof evt.kind !== 'string') continue;
+    if (PLANNER_INPUT_LATEST_KINDS.has(evt.kind)) {
+      latestByKind.set(evt.kind, line);
+    } else if (PLANNER_INPUT_ALL_KINDS.has(evt.kind)) {
+      allMatching.push(line);
+    }
+  }
+  const ordered: string[] = [];
+  for (const slot of ['goal', 'step.socratic', 'step.concept', 'step.research']) {
+    const line = latestByKind.get(slot);
+    if (line) ordered.push(line);
+  }
+  ordered.push(...allMatching);
+  await writeFile(outPath, ordered.join('\n') + (ordered.length > 0 ? '\n' : ''), 'utf-8');
+  return outPath;
+}
+
+/**
+ * Decide whether to attach a plan-input bundle to the planner-lead spawn.
+ * Phase A (no step.research yet) → no bundle (sandwich's cold path is fine).
+ * Phase B (step.research exists) → bundle required (sandwich's resume path
+ * cats $CRUMB_PLAN_INPUT_PATH instead of transcript.jsonl).
+ *
+ * Cheap probe — single fs.readFile of the transcript + line scan for the
+ * step.research kind. The full bundle build runs only when this returns true.
+ */
+async function plannerNeedsBundle(transcriptPath: string): Promise<boolean> {
+  if (!existsSync(transcriptPath)) return false;
+  const raw = await readFile(transcriptPath, 'utf-8');
+  for (const line of raw.split('\n')) {
+    if (!line) continue;
+    if (line.includes('"kind":"step.research"')) return true;
+  }
+  return false;
 }
 
 const LENGTH_CONTEXT_ARTIFACTS = ['spec.md', 'DESIGN.md', 'tuning.json', 'game.html'] as const;

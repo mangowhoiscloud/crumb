@@ -1430,4 +1430,72 @@ describe('reducer', () => {
     expect(r.effects.some((e) => e.type === 'spawn')).toBe(false);
     expect(r.effects.some((e) => e.type === 'append' && e.message.kind === 'ack')).toBe(true);
   });
+
+  // PR-LeakAudit P1 + GAP-3 (audit) — artifact.created accepts BOTH
+  // envelope `artifacts:[]` form AND `data: {path, sha256}` form, with
+  // dedupe across the two when both reference the same path. Pre-fix the
+  // reducer only read envelope, so a builder emitting via data.path left
+  // task_ledger.artifacts empty → pickEntry() returned undefined →
+  // qa.result FAIL `artifact_missing` (01KQV4CC capybara session).
+  describe('artifact.created — P1/GAP-3 ingestion', () => {
+    it('ingests envelope form (canonical sandwich emit shape)', () => {
+      let s = initialState('sess-test');
+      const ev = fixed({
+        from: 'builder',
+        kind: 'artifact.created',
+        artifacts: [{ path: 'artifacts/game/index.html', sha256: 'a'.repeat(64) }],
+      });
+      s = reduce(s, ev).state;
+      expect(s.task_ledger.artifacts).toEqual([
+        { path: 'artifacts/game/index.html', sha256: 'a'.repeat(64) },
+      ]);
+    });
+
+    it('ingests data form (Zod ArtifactCreatedDataSchema shape)', () => {
+      let s = initialState('sess-test');
+      const ev = fixed({
+        from: 'builder',
+        kind: 'artifact.created',
+        data: { path: 'artifacts/game/index.html', sha256: 'b'.repeat(64) },
+      });
+      s = reduce(s, ev).state;
+      expect(s.task_ledger.artifacts).toEqual([
+        { path: 'artifacts/game/index.html', sha256: 'b'.repeat(64) },
+      ]);
+    });
+
+    it('dedupes when envelope + data emit the same path (envelope wins)', () => {
+      let s = initialState('sess-test');
+      const ev = fixed({
+        from: 'builder',
+        kind: 'artifact.created',
+        artifacts: [{ path: 'artifacts/game/index.html', sha256: 'a'.repeat(64) }],
+        data: { path: 'artifacts/game/index.html', sha256: 'b'.repeat(64) },
+      });
+      s = reduce(s, ev).state;
+      // One push, not two — file_count Rule 8 stays consistent.
+      expect(s.task_ledger.artifacts).toHaveLength(1);
+      // Envelope sha256 wins (it's the canonical SoT per builder.md).
+      expect(s.task_ledger.artifacts[0]?.sha256).toBe('a'.repeat(64));
+    });
+
+    it('dedupes within an envelope array of duplicate paths', () => {
+      let s = initialState('sess-test');
+      const ev = fixed({
+        from: 'builder',
+        kind: 'artifact.created',
+        artifacts: [
+          { path: 'artifacts/game/index.html', sha256: 'a'.repeat(64) },
+          { path: 'artifacts/game/index.html', sha256: 'a'.repeat(64) }, // dup
+          { path: 'artifacts/game/sw.js', sha256: 'c'.repeat(64) },
+        ],
+      });
+      s = reduce(s, ev).state;
+      expect(s.task_ledger.artifacts).toHaveLength(2);
+      expect(s.task_ledger.artifacts.map((a) => a.path)).toEqual([
+        'artifacts/game/index.html',
+        'artifacts/game/sw.js',
+      ]);
+    });
+  });
 });

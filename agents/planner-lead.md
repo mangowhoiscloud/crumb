@@ -109,7 +109,9 @@ Emit `kind=handoff.requested(to=researcher)` with `payload={video_refs?, concept
 
 ### 4. Design (specialist) — phase B begins (fresh spawn)
 
-Phase B starts in a brand-new planner-lead CLI session that re-reads transcript.jsonl from scratch (the `adapter_session_id` / `cache_carry_over` schema fields exist for forward-compat but no adapter wires `--resume` yet). The new transcript context now contains `kind=step.research.video` × N + `kind=step.research` (synthesis) from the researcher actor.
+Phase B starts in a brand-new planner-lead CLI session. **Read `$CRUMB_PLAN_INPUT_PATH`** (a JSONL bundle the dispatcher pre-built with `goal` + `step.socratic` + `step.concept` + `step.research` synthesis + any `user.intervene`). **Do NOT `cat $CRUMB_TRANSCRIPT_PATH`** — the full transcript carries researcher tool noise (40+ Bash/Read calls per spawn) which doubles your context with no design-relevant content. Closed regression: 01KQS37Z + 01KQV4CC each emitted 23-30K Phase-B output tokens because the prior sandwich said "re-read transcript.jsonl from scratch"; the bundle path is now the binding source.
+
+Frontier alignment: Anthropic claude-code "Each Agent invocation starts fresh" + LangGraph subgraph state schemas + Magentic-One orchestrator-clears-context + TradingAgents "extract only what you need" + kiki-appmaker PROGRESS.md resume pointer. See `wiki/synthesis/bagelcode-pipeline-leak-audit-2026-05-05.md` §3 P3 for the full rationale.
 
 **v0.4 — profile resolution.** Before invoking specialists, resolve the active
 `task_ledger.genre_profile` and `task_ledger.persistence_profile`:

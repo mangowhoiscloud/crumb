@@ -20,6 +20,7 @@ import { existsSync } from 'node:fs';
 import { resolve, basename } from 'node:path';
 
 import {
+  buildPlannerInputBundle,
   buildVerifierInputBundle,
   dispatch,
   parseInlineRefs,
@@ -869,5 +870,123 @@ describe('buildVerifierInputBundle', () => {
     expect(bundlePath).toBe(
       resolve(sessionDir, 'agent-workspace', 'verifier', 'judge-input.jsonl'),
     );
+  });
+});
+
+// PR-LeakAudit P3 (audit GAP-1) — buildPlannerInputBundle is the planner
+// counterpart of buildVerifierInputBundle. Phase A spawns get no bundle
+// (only `goal` exists, so the cold path's "read the goal directly" works).
+// Phase B spawns get a curated subset: goal + step.socratic + step.concept
+// + step.research synthesis + user.intervene (NOT step.research.video frames).
+describe('buildPlannerInputBundle — PR-LeakAudit P3 plan-input bundle', () => {
+  async function makeBundleEnv(): Promise<{ transcriptPath: string; sessionDir: string }> {
+    const dir = await mkdtemp(resolve(tmpdir(), 'crumb-plan-input-'));
+    const sessionDir = resolve(dir, 'sess');
+    await mkdir(sessionDir, { recursive: true });
+    const transcriptPath = resolve(sessionDir, 'transcript.jsonl');
+    return { transcriptPath, sessionDir };
+  }
+
+  async function readBundle(path: string): Promise<{ kind?: string; id?: string }[]> {
+    const raw = await readFile(path, 'utf-8');
+    return raw
+      .split('\n')
+      .filter((l) => l.trim().length > 0)
+      .map((l) => JSON.parse(l));
+  }
+
+  it('writes the bundle into agent-workspace/planner-lead/plan-input.jsonl', async () => {
+    const { transcriptPath, sessionDir } = await makeBundleEnv();
+    await writeFile(transcriptPath, JSON.stringify({ id: '1', kind: 'goal' }) + '\n');
+    const bundlePath = await buildPlannerInputBundle(transcriptPath, sessionDir);
+    expect(bundlePath).toBe(
+      resolve(sessionDir, 'agent-workspace', 'planner-lead', 'plan-input.jsonl'),
+    );
+  });
+
+  it('writes empty bundle when transcript is missing', async () => {
+    const { sessionDir } = await makeBundleEnv();
+    const missing = resolve(sessionDir, 'no-such.jsonl');
+    const bundlePath = await buildPlannerInputBundle(missing, sessionDir);
+    const raw = await readFile(bundlePath, 'utf-8');
+    expect(raw).toBe('');
+  });
+
+  it('Phase A — bundle contains only goal (no step.research yet)', async () => {
+    const { transcriptPath, sessionDir } = await makeBundleEnv();
+    await writeFile(
+      transcriptPath,
+      JSON.stringify({ id: '1', kind: 'goal', body: 'match-3 game' }) + '\n',
+    );
+    const bundle = await readBundle(await buildPlannerInputBundle(transcriptPath, sessionDir));
+    expect(bundle.map((e) => e.kind)).toEqual(['goal']);
+  });
+
+  it('Phase B — bundle contains goal + step.socratic + step.concept + step.research', async () => {
+    const { transcriptPath, sessionDir } = await makeBundleEnv();
+    await writeFile(
+      transcriptPath,
+      [
+        JSON.stringify({ id: '1', kind: 'goal' }),
+        JSON.stringify({ id: '2', kind: 'step.socratic' }),
+        JSON.stringify({ id: '3', kind: 'step.concept' }),
+        JSON.stringify({ id: '4', kind: 'step.research' }),
+      ].join('\n') + '\n',
+    );
+    const bundle = await readBundle(await buildPlannerInputBundle(transcriptPath, sessionDir));
+    expect(bundle.map((e) => e.kind)).toEqual([
+      'goal',
+      'step.socratic',
+      'step.concept',
+      'step.research',
+    ]);
+  });
+
+  it('drops step.research.video frames (Phase B should NOT re-introduce video tool noise)', async () => {
+    const { transcriptPath, sessionDir } = await makeBundleEnv();
+    await writeFile(
+      transcriptPath,
+      [
+        JSON.stringify({ id: '1', kind: 'goal' }),
+        JSON.stringify({ id: '2', kind: 'step.research.video', body: 'frame 1' }),
+        JSON.stringify({ id: '3', kind: 'step.research.video', body: 'frame 2' }),
+        JSON.stringify({ id: '4', kind: 'step.research', body: 'synthesis' }),
+      ].join('\n') + '\n',
+    );
+    const bundle = await readBundle(await buildPlannerInputBundle(transcriptPath, sessionDir));
+    expect(bundle.map((e) => e.kind)).toEqual(['goal', 'step.research']);
+    expect(bundle.some((e) => e.kind === 'step.research.video')).toBe(false);
+  });
+
+  it('preserves all user.intervene events (operator may steer between Phase A and B)', async () => {
+    const { transcriptPath, sessionDir } = await makeBundleEnv();
+    await writeFile(
+      transcriptPath,
+      [
+        JSON.stringify({ id: '1', kind: 'goal' }),
+        JSON.stringify({ id: '2', kind: 'step.research' }),
+        JSON.stringify({ id: '3', kind: 'user.intervene', body: 'use red palette' }),
+        JSON.stringify({ id: '4', kind: 'user.intervene', body: 'add safe-zone' }),
+      ].join('\n') + '\n',
+    );
+    const bundle = await readBundle(await buildPlannerInputBundle(transcriptPath, sessionDir));
+    const interveneCount = bundle.filter((e) => e.kind === 'user.intervene').length;
+    expect(interveneCount).toBe(2);
+  });
+
+  it('drops planner-lead tool.call / note tool noise (the actual leak it closes)', async () => {
+    const { transcriptPath, sessionDir } = await makeBundleEnv();
+    await writeFile(
+      transcriptPath,
+      [
+        JSON.stringify({ id: '1', kind: 'goal' }),
+        JSON.stringify({ id: '2', kind: 'tool.call', body: 'Bash' }),
+        JSON.stringify({ id: '3', kind: 'tool.call', body: 'Read' }),
+        JSON.stringify({ id: '4', kind: 'note', body: 'dispatcher meta' }),
+        JSON.stringify({ id: '5', kind: 'step.research' }),
+      ].join('\n') + '\n',
+    );
+    const bundle = await readBundle(await buildPlannerInputBundle(transcriptPath, sessionDir));
+    expect(bundle.map((e) => e.kind)).toEqual(['goal', 'step.research']);
   });
 });
