@@ -227,6 +227,29 @@ describe('stampEnvMetadata', () => {
       cross_provider: true,
     });
   });
+
+  // PR-LeakAudit-O8 — auto-stamp parent_event_id from CRUMB_WAKE_EVENT_ID
+  // so step.socratic / step.concept / step.research / step.design / spec
+  // emissions get the spawn's wake event as parent without the LLM having
+  // to set it explicitly. Wiki §O8: 0/2 step.socratic + step.concept
+  // events had backref in 01KQV4CC.
+  it('auto-stamps parent_event_id from CRUMB_WAKE_EVENT_ID when draft omits it', () => {
+    const out = stampEnvMetadata(baseDraft({ kind: 'step.concept' }), {
+      CRUMB_WAKE_EVENT_ID: '01H0000000000000000000WAKE',
+    });
+    expect(out.parent_event_id).toBe('01H0000000000000000000WAKE');
+  });
+
+  it('does NOT overwrite actor-supplied parent_event_id (e.g. handoff.rollback referencing build)', () => {
+    const out = stampEnvMetadata(
+      baseDraft({
+        kind: 'handoff.rollback',
+        parent_event_id: '01H00000000000000000BUILD0',
+      }),
+      { CRUMB_WAKE_EVENT_ID: '01H0000000000000000000WAKE' },
+    );
+    expect(out.parent_event_id).toBe('01H00000000000000000BUILD0');
+  });
 });
 
 function lineFor(obj: object): string {

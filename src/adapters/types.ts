@@ -148,6 +148,18 @@ export interface SpawnRequest {
    */
   consumedIntervenIds?: string[];
   /**
+   * PR-LeakAudit-O8 — agent.wake event id (ULID) of the in-flight spawn.
+   * Forwarded as `CRUMB_WAKE_EVENT_ID` so the actor subprocess's
+   * `crumb event` invocations can auto-stamp `parent_event_id = wakeId`
+   * on every emitted event when the actor doesn't set it explicitly.
+   * Pre-fix step.socratic / step.concept / step.research / step.design /
+   * spec emissions had no parent backref (wiki §O8: 2 events 0/2 in
+   * 01KQV4CC for step.socratic + step.concept; 0/X for step.research +
+   * step.design depending on session). Studio waterfall + OTel parent-
+   * span hierarchy depend on this field.
+   */
+  wakeEventId?: string;
+  /**
    * PR-VideoFlow — list of video references (YouTube URLs / sandboxed local
    * paths under `sessions/<id>/inbox/`) the researcher actor should process.
    * Set by the dispatcher only when spawning researcher on a goal that

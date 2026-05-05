@@ -110,6 +110,11 @@ export function buildAdapterEnv(req: SpawnRequest): NodeJS.ProcessEnv {
     ...(req.consumedIntervenIds && req.consumedIntervenIds.length > 0
       ? { CRUMB_CONSUMED_INTERVENE_IDS: req.consumedIntervenIds.join(',') }
       : {}),
+    // PR-LeakAudit-O8 — wake event id for parent_event_id auto-stamp.
+    // crumb event's stampEnvMetadata fills parent_event_id from this env
+    // when the actor's draft doesn't set it (analogous to consumed
+    // _intervene_ids). Closes the 0/2 step.socratic + step.concept gap.
+    ...(req.wakeEventId ? { CRUMB_WAKE_EVENT_ID: req.wakeEventId } : {}),
   };
 }
 
