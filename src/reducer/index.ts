@@ -1349,15 +1349,33 @@ function pickAdapter(
     return 'claude-local';
   }
   if (actor === 'researcher') {
-    // PR-VideoFlow-Round2 (2026-05-05): video path routes through gemini-sdk,
-    // not gemini-cli. Grounding against ai.google.dev/gemini-api/docs/video-
-    // understanding showed the API requires structured Part(fileData=...) for
-    // YouTube URLs; gemini-cli's `-p` mode passes only text and YouTube URLs
-    // are NOT auto-ingested as video (issue #1691 unimplemented; urlContext
-    // excludes YouTube). The minimal SDK adapter (~270 LOC, scope-limited to
-    // video Part construction) is the only honest D5-grounded path. Text-only
-    // research still routes to claude-local.
-    return state.goal_has_video_refs ? 'gemini-sdk' : 'claude-local';
+    // PR-VideoFlow-Round3 (2026-05-05): two-stage routing — video extraction
+    // and text synthesis are BOTH required when video_refs are present, not
+    // either-or. Pre-fix the SDK-only branch shipped step.research.video
+    // events but emitted an empty step.research synthesis (reference_games
+    // = [] / design_lessons = []), so the planner Phase B saw no
+    // named-game lock-in / wiki citations / 3-lessons. User report:
+    // "리서처가 영상 추출만 하고 끝남 — text 리서치도 함께해야".
+    //
+    // Stage 1 (video-extraction, gemini-sdk forced): video_refs present +
+    //   zero step.research.video events emitted yet → SDK adapter. Writes
+    //   step.research.video × N + handoff.requested(to=researcher). The
+    //   SDK is the ONLY honest path for YouTube Part construction so this
+    //   leg ignores user binding (gemini-cli has no video pipeline).
+    // Stage 2 (text-synthesis, ambient default): video_refs present BUT
+    //   video evidence already captured (research_video_evidence_ids
+    //   .length > 0), OR no video_refs at all. The reducer returns
+    //   'claude-local' as the default fallback adapter id — the dispatcher
+    //   then applies the user's binding override (preset.actors.researcher
+    //   .harness OR `--bind researcher=...` CLI flag OR
+    //   `.crumb/config.toml`). When the user has NOT bound researcher
+    //   explicitly, ambient resolves to the entry host (typically
+    //   claude-code → claude-local). User report: "claude-local 강제하지
+    //   말고 유저 binding 따라가게".
+    if (state.goal_has_video_refs && state.research_video_evidence_ids.length === 0) {
+      return 'gemini-sdk';
+    }
+    return 'claude-local';
   }
   return 'claude-local';
 }

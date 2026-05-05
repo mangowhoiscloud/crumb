@@ -31,16 +31,16 @@ sandwich = "agents/coordinator.md"
 sandwich = "agents/planner-lead.md"
 
 # researcher (★ — 이 preset 의 핵심)
-# PR-VideoFlow-Round2 (2026-05-05): re-bound to gemini-sdk after grounding
-# revealed gemini-cli has no video pipeline (issue #1691 unimplemented;
-# urlContext excludes YouTube). The minimal SDK adapter scope-limits to
-# YouTube video Part construction (`fileData.fileUri`); non-video research
-# still falls through to claude-local via reducer pickAdapter.
+# PR-VideoFlow-Round3 (2026-05-05): two-stage routing now lives in reducer
+# pickAdapter('researcher'). Stage 1 (video extraction) auto-routes to
+# gemini-sdk when video_refs are present; Stage 2 (text synthesis) follows
+# ambient or user binding. So this preset NO LONGER pins researcher.harness=
+# gemini-sdk — that would cascade SDK to Stage 2 too where SDK is video-only
+# and would fail. Sandwich-only binding lets Stage 2 follow the entry host
+# (typically claude-code) for named-game lock-in + wiki + 3-lesson
+# synthesis grounded in the just-captured step.research.video events.
 [actors.researcher]
 sandwich = "agents/researcher.md"
-harness  = "gemini-sdk"
-provider = "google"
-model    = "gemini-3.1-pro-preview"
 
 # builder: 명시 없음 → ambient (Claude Code if entry, Codex if entry, etc.)
 [actors.builder]
