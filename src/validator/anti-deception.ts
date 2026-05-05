@@ -50,34 +50,41 @@ import { combineAggregate, type AutoScores } from '../state/scorer.js';
  */
 const SAME_PROVIDER_DISCOUNT = 0.15;
 
+/**
+ * Validator-side qa.result subset — the fields anti-deception Rules 1, 2,
+ * 7, 9, 11, 12 actually read. Mirrors the runtime contract in
+ * `src/protocol/zod/data-schemas.ts#QaResultDataSchema`; the schema there
+ * is the source-of-truth for what fields qa.result can carry. This
+ * interface is the consumer subset — anti-deception only needs these.
+ *
+ * Tip: when adding a Rule that reads a new qa.result field, add the field
+ * to QaResultDataSchema first (forces the producer + cli firewall to
+ * recognize it), then to this interface (lets the rule typecheck).
+ *
+ * NOTE: structurally compatible with `QaResultData` (z.infer of
+ * QaResultDataSchema) — both share optional fields. We keep this as a
+ * hand-written interface (rather than `type QaResultLike = QaResultData`)
+ * because z.infer with `.passthrough()` adds a `[k: string]: unknown`
+ * index signature that breaks subset-compatibility with `QaSnapshot` in
+ * src/state/types.ts. The tradeoff: maintain two definitions in sync.
+ * The Zod schema's TypeScript-emitted type is consulted only at the
+ * cli.ts firewall and reducer parse boundaries.
+ */
 export interface QaResultLike {
   exec_exit_code: number;
   cross_browser_smoke?: 'ok' | 'fail' | 'skipped';
-  /**
-   * v0.3.5 — per-AC predicate results from the deterministic AC layer (see
-   * `src/effects/qa-interactive.ts` and `agents/specialists/game-design.md`
-   * §AC-Predicate-Compile). Empty / undefined when the spec emitted no
-   * predicates. Rule 7 reads `status === 'FAIL'` entries as ground truth
-   * that contradicts a high D1 functional fit.
-   */
   ac_results?: Array<{
     ac_id: string;
     status: 'PASS' | 'FAIL' | 'SKIP';
   }>;
-  /**
-   * v0.5 PR-Juice — JuiceManager.js (or any file exporting TIMINGS/SHAKE/
-   * POOLS) present in the multi-file bundle. Source-of-truth for Rule 9.
-   * `agents/specialists/game-vibe.md` declares the file binding for D5.vibe
-   * grading; absent means the polish layer was skipped. Undefined means the
-   * artifact wasn't a multi-file bundle (legacy single-file or mock).
-   */
   juice_manager_present?: boolean;
-  /**
-   * v0.5 PR-Juice — coarse polish density count (tween/shake/particle/audio
-   * call sites in src/**). Surfaced for verifier D5 weighting; not a hard
-   * gate. Undefined for non-multi-file artifacts.
-   */
   juice_density?: number;
+  runtime_progress?: 'ok' | 'stalled' | 'skipped';
+  runtime_resource_delta?: {
+    displayListDelta: number;
+    tweenDelta: number;
+    leakSuspected: boolean;
+  };
 }
 
 export interface AntiDeceptionInput {
@@ -332,6 +339,47 @@ export function checkAntiDeception(input: AntiDeceptionInput): AntiDeceptionOutp
   if (input.qaResult?.juice_manager_present === false && scores.D5 && scores.D5.score > 4) {
     violations.push('juice_manager_missing');
     scores.D5 = forceScore(scores.D5, 4, scores.D5.source);
+  }
+
+  // ── Rule 11 (v0.5 PR-RuntimeSmoke) — runtime_stalled_under_input ─────────
+  // qa-check Stage 3 synthesizes controls.start[] keypresses for 3s and
+  // checks whether any monotonic progress indicator advanced (cameras
+  // scrollX, player.x/y, scoreManager.distance|score). 'stalled' = none
+  // advanced. The 01KQS37Z capybara session is the regression case: scene
+  // booted, qa would have said PASS by Stage 1+2, but `body.setGravityY(g)`
+  // additive on top of `physics.world.gravity.y=g` halved effective jump,
+  // making the first obstacle unjumpable. Builder echo of `data.controls`
+  // (PR-Build-Controls) closes the wrong-key wiring half; this rule closes
+  // the silent-state-stuck half. Soft cap D2 at 3 — D2 spans more than
+  // movement responsiveness, hard 0 over-penalizes builds where the issue
+  // is a single tuning value.
+  if (
+    scores.verdict === 'PASS' &&
+    input.qaResult?.runtime_progress === 'stalled' &&
+    scores.D2 &&
+    scores.D2.score > 3
+  ) {
+    violations.push('runtime_stalled_under_input');
+    scores.D2 = forceScore(scores.D2, 3, 'qa-check-effect');
+  }
+
+  // ── Rule 12 (v0.5 PR-RuntimeSmoke) — runtime_resource_leak_suspected ────
+  // qa-check Stage 3 also samples display-list + active-tween counters
+  // before/after the 3s stress phase. `leakSuspected` = either delta
+  // exceeded the per-counter threshold (100 for displayList, 50 for
+  // tweens — calibrated against capybara emitDust regression: per-jump
+  // new ParticleEmitterManager = 1 + per-near-miss rotateTo cascade =
+  // ~20 leaked over 3s).Soft cap D6 at 3 — D6 portability spans
+  // cross-browser smoke + PWA offline, the leak is one signal among
+  // several. Hard 0 mirrors qa-runner's existing exec_exit_code firewall.
+  if (
+    scores.verdict === 'PASS' &&
+    input.qaResult?.runtime_resource_delta?.leakSuspected === true &&
+    scores.D6 &&
+    scores.D6.score > 3
+  ) {
+    violations.push('runtime_resource_leak_suspected');
+    scores.D6 = forceScore(scores.D6, 3, 'qa-check-effect');
   }
 
   // Recompute aggregate after force-corrections. With autoScores present, use

@@ -121,6 +121,33 @@ export interface QaResult {
    */
   persistence_check?: PersistenceCheckResult;
   /**
+   * v0.5 PR-RuntimeSmoke — Stage 3 progress signal. After SYS.RUNNING, the
+   * playwright runner synthesizes `controls.start[]` keypresses for 3s and
+   * checks whether ANY monotonic progress indicator advanced (cameras
+   * scrollX, player.x/y, scoreManager.distance|score). Catches the
+   * 01KQS37Z capybara failure family — game booted, qa says PASS, but
+   * playable input never advances state (low-jump / wrong-key wired /
+   * additive-gravity).
+   *   - 'ok'      → progress detected
+   *   - 'stalled' → no progress despite synthesized input → strict mode
+   *                 sets exec_exit_code=1 (CRUMB_QA_RUNTIME_STRICT=1)
+   *   - 'skipped' → no scene reached RUNNING / no probe attachable
+   */
+  runtime_progress?: 'ok' | 'stalled' | 'skipped';
+  /**
+   * v0.5 PR-RuntimeSmoke — Stage 3 leak signal. Display-list + active-tween
+   * count delta over the 3s stress phase. `leakSuspected=true` when either
+   * delta exceeds the per-counter threshold. Catches the JuiceManager /
+   * emitDust regression family (per-event ParticleEmitter accumulation,
+   * delayedCall queue not cleared on shutdown). Strict mode
+   * (CRUMB_QA_RUNTIME_STRICT=1) sets exec_exit_code=1 when leakSuspected.
+   */
+  runtime_resource_delta?: {
+    displayListDelta: number;
+    tweenDelta: number;
+    leakSuspected: boolean;
+  };
+  /**
    * Bundle bytes — for multi-file (`index.html` entry), this is the recursive sum
    * of every file under the bundle root. For a single-file artifact it is the
    * file's own size. Excludes CDN-loaded scripts (external URLs).
@@ -376,8 +403,15 @@ export async function runQaCheck(
   let phaserSceneRunning: QaResult['phaser_scene_running'];
   let phaserBooted: QaResult['phaser_booted'];
   let phaserStartedViaControlsFallback: QaResult['phaser_started_via_controls_fallback'];
+  let runtimeProgress: QaResult['runtime_progress'];
+  let runtimeResourceDelta: QaResult['runtime_resource_delta'];
   const requirePlaywright = process.env.CRUMB_QA_REQUIRE_PLAYWRIGHT === '1';
   const playwrightOptional = process.env.CRUMB_QA_PLAYWRIGHT_OPTIONAL === '1';
+  // v0.5 PR-RuntimeSmoke — strict gate. Default off so adoption can ratchet
+  // gradually (informational findings flow into verifier's CourtEval first,
+  // hard exec gating later when false-positive rate is calibrated). Set to
+  // 1 in CI of curated game suites to enforce.
+  const runtimeStrict = process.env.CRUMB_QA_RUNTIME_STRICT === '1';
   let playwrightUnavailable = false;
   try {
     const { runPlaywrightSmoke } = await import('./qa-check-playwright.js');
@@ -388,12 +422,30 @@ export async function runQaCheck(
     phaserSceneRunning = smoke.phaserSceneRunning;
     phaserBooted = smoke.phaserBooted;
     phaserStartedViaControlsFallback = smoke.phaserStartedViaControlsFallback;
+    runtimeProgress = smoke.runtimeProgress;
+    runtimeResourceDelta = smoke.runtimeResourceDelta;
     if (smoke.firstInteraction === 'fail') {
       findings.push(`playwright smoke failed: ${smoke.reason ?? 'unknown'}`);
     }
     if (pwaOfflineBoot === 'fail') {
       findings.push(
         'pwa offline-boot failed (sw.js precache likely incomplete — cross-origin CDN scripts not cached)',
+      );
+    }
+    if (runtimeProgress === 'stalled') {
+      findings.push(
+        'runtime stalled (Stage 3): scene reached SYS.RUNNING but no progress signal advanced ' +
+          'after 3s of synthesized input — likely low-jump (additive gravity), wrong key wired ' +
+          '(builder.data.controls vs spec mismatch), or stuck game loop. See ' +
+          "agents/specialists/game-design.md §4.7 + agents/builder.md DON'T (additive gravity).",
+      );
+    }
+    if (runtimeResourceDelta?.leakSuspected) {
+      findings.push(
+        `runtime leak suspected (Stage 3): displayList +${runtimeResourceDelta.displayListDelta}, ` +
+          `tweens +${runtimeResourceDelta.tweenDelta} after 3s stress — likely per-event ` +
+          'add.particles() without destroy, or delayedCall queue not cleared on shutdown. ' +
+          "See agents/specialists/game-design.md §4.7 + agents/builder.md DON'T (Phaser cleanup).",
       );
     }
   } catch (err) {
@@ -466,7 +518,13 @@ export async function runQaCheck(
   const playwrightBlocks = playwrightFailed || (playwrightUnavailable && requirePlaywright);
   const acFailed = acResults.length > 0 && acPassCount < acResults.length;
   const persistenceFailed = persistenceCheck?.status === 'fail';
-  const allOk = lintPassed && !playwrightBlocks && !acFailed && !persistenceFailed;
+  // v0.5 PR-RuntimeSmoke — strict gating. Off by default (lint_findings only);
+  // when CRUMB_QA_RUNTIME_STRICT=1 a stalled/leaky runtime fails the build.
+  const runtimeBlocks =
+    runtimeStrict &&
+    (runtimeProgress === 'stalled' || runtimeResourceDelta?.leakSuspected === true);
+  const allOk =
+    lintPassed && !playwrightBlocks && !acFailed && !persistenceFailed && !runtimeBlocks;
 
   return {
     lint_passed: lintPassed,
@@ -486,6 +544,8 @@ export async function runQaCheck(
       ? { ac_results: acResults, ac_pass_count: acPassCount, ac_total: acResults.length }
       : {}),
     ...(persistenceCheck ? { persistence_check: persistenceCheck } : {}),
+    ...(runtimeProgress !== undefined ? { runtime_progress: runtimeProgress } : {}),
+    ...(runtimeResourceDelta !== undefined ? { runtime_resource_delta: runtimeResourceDelta } : {}),
     loc_own_bytes: bundleBytes,
     bundle_file_count: bundleFileCount,
     lint_findings: findings,

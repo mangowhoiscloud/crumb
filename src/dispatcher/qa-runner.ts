@@ -142,6 +142,16 @@ export async function runQaCheckEffect(effect: QaCheckEffect, deps: QaRunnerDeps
           }
         : {}),
       ...(result.persistence_check ? { persistence_check: result.persistence_check } : {}),
+      // v0.5 PR-RuntimeSmoke — Stage 3 progress + leak signals. Verifier
+      // CourtEval reads these for D2/D6 evidence even in non-strict mode;
+      // strict mode (CRUMB_QA_RUNTIME_STRICT=1) flips the corresponding
+      // exec_exit_code itself.
+      ...(result.runtime_progress !== undefined
+        ? { runtime_progress: result.runtime_progress }
+        : {}),
+      ...(result.runtime_resource_delta !== undefined
+        ? { runtime_resource_delta: result.runtime_resource_delta }
+        : {}),
       loc_own_bytes: result.loc_own_bytes,
       lint_findings: result.lint_findings,
     },

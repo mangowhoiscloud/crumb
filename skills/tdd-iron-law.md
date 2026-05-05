@@ -5,7 +5,7 @@ description: |
   Read inline by `agents/builder.md` to enforce evidence-over-claims discipline.
 when_to_use: inline-read inside the builder spawn before writing artifacts/game/**
 source: https://github.com/obra/superpowers/blob/main/skills/test-driven-development/SKILL.md
-adapted_for: Crumb v0.1 builder (Phaser HTML5 single-file, no literal pytest)
+adapted_for: Crumb v0.5 builder (Phaser 3.80 multi-file PWA, qa-check Stage 1-3 as the externalized "test")
 ---
 
 # TDD Iron Law (Crumb adaptation)
@@ -14,9 +14,9 @@ adapted_for: Crumb v0.1 builder (Phaser HTML5 single-file, no literal pytest)
 
 > **"Production code only exists to make a failing test pass."** — superpowers TDD skill (verbatim)
 
-Crumb adaptation (Phaser game domain, no literal unit tests in single-file HTML):
+Crumb adaptation (Phaser multi-file PWA — `artifacts/game/` directory; no literal pytest):
 
-> **Every line in `artifacts/game.html` must directly satisfy a specific AC item from `artifacts/spec.md`. No speculative features. No "for-future-use" hooks.**
+> **Every line under `artifacts/game/**` must directly satisfy a specific AC item from `artifacts/spec.md`. No speculative features. No "for-future-use" hooks.** The qa-check effect (Stage 1 `Phaser.Game.isBooted`, Stage 2 `SYS.RUNNING`, Stage 3 runtime stress + progress / leak signal) is the externalized "test" that replaces unit-test red/green.
 
 ## RED-GREEN-REFACTOR cycle
 
@@ -24,8 +24,8 @@ Crumb adaptation (Phaser game domain, no literal unit tests in single-file HTML)
 Before writing implementation:
 1. Read `artifacts/spec.md` AC list.
 2. Pick one AC. Define how a verifier would notice if it's NOT met (mental fail-test).
-   - "AC: 60s countdown timer" → mental test: "if I open game.html and don't see seconds decreasing within 1s of load, FAIL"
-3. The fail-test must be observable from outside (verifier looks at game.html behavior, not source).
+   - "AC: 60s countdown timer" → mental test: "if I open `artifacts/game/index.html` and don't see seconds decreasing within 1s of load, FAIL"
+3. The fail-test must be observable from outside (verifier opens the bundle's `index.html` + walks `src/`; qa-check Stage 3 synthesizes input).
 
 ### GREEN — minimal implementation
 1. Write the smallest Phaser code that would make the mental fail-test pass.

@@ -45,6 +45,27 @@ export interface PlaywrightSmokeResult {
   /** PWA offline second-load test result; 'skipped' when artifact has no sw.js sibling. */
   pwaOffline?: 'ok' | 'fail' | 'skipped';
   /**
+   * v0.5 PR-RuntimeSmoke — Stage 3 progress signal. After SYS.RUNNING, synthesize
+   * `controls.start[]` keypresses for 3s and check whether ANY monotonic progress
+   * indicator advanced (cameras.main.scrollX / player.x / scoreManager.distance).
+   *   - 'ok'      → progress detected (e.g. capybara would have scrolled or jumped)
+   *   - 'stalled' → no progress despite synthesized input (low-jump / wrong-key
+   *                 wiring / additive-gravity regression — the 01KQS37Z failure mode)
+   *   - 'skipped' → game has no progress probe attachable (turn-based / idle / etc.)
+   */
+  runtimeProgress?: 'ok' | 'stalled' | 'skipped';
+  /**
+   * v0.5 PR-RuntimeSmoke — Stage 3 resource leak signal. Display-list +
+   * active-tween count delta over the 3s stress phase. Heuristic: >100 display
+   * list delta OR >50 tween delta with no scene-transition flag → leak suspected
+   * (the JuiceManager / emitDust regression family).
+   */
+  runtimeResourceDelta?: {
+    displayListDelta: number;
+    tweenDelta: number;
+    leakSuspected: boolean;
+  };
+  /**
    * Stage 2 — any scene reached SYS.RUNNING(5) within the timeout. Informational
    * (ArtifactsBench arXiv:2507.04952's "first interaction available" marker).
    */
@@ -101,6 +122,21 @@ const SCENE_RUNNING_TIMEOUT_MS = 10_000;
 const CONTROLS_FALLBACK_RETRY_MS = 5000;
 const CONSOLE_WATCH_MS = 1500;
 const OFFLINE_RELOAD_TIMEOUT_MS = 5000;
+// v0.5 PR-RuntimeSmoke — Stage 3 stress phase budget. 3s of synthesized
+// keypresses at 150ms cadence = ~20 input events. Enough to surface
+// "low-jump never clears first obstacle" + "particle emitter accumulation"
+// failure modes without ballooning qa-check wall-clock past the 120s
+// QA_CHECK_TIMEOUT_MS hard cap (Stage 1+2+3+offline ~= 25-35s budget).
+const RUNTIME_STRESS_DURATION_MS = 3000;
+const RUNTIME_STRESS_KEYPRESS_INTERVAL_MS = 150;
+// Heuristic thresholds — calibrated against the 01KQS37Z capybara session
+// (each emitDust call added 1 ParticleEmitterManager to display list +
+// 1 tween for camera lean; 20 inputs over 3s = ~20 leaked managers + ~20
+// leaked tweens). Stay conservative to avoid false positives on legitimate
+// games that spawn many entities (match-3 grid refills add ~36 sprites per
+// clear, action games spawn projectile pools, etc.).
+const RUNTIME_LEAK_DISPLAY_LIST_THRESHOLD = 100;
+const RUNTIME_LEAK_TWEEN_THRESHOLD = 50;
 
 const MIME_BY_EXT: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -224,6 +260,67 @@ export const PHASER_BOOTED_PROBE = `(() => {
     }
   } catch { /* ignore */ }
   return false;
+})()`;
+
+/**
+ * Stage 3 probe — sample the running scene's progress + resource counters.
+ * Returns null when no scene reaches RUNNING (caller treats as 'skipped').
+ *
+ * Progress signals (any one increasing → game progressing):
+ *   - cameras.main.scrollX/Y (side-scroller / parallax)
+ *   - main.player.x|y (top-down / platformer with named player)
+ *   - main.scoreManager.distance|score (any game tracking score)
+ *
+ * Resource counters (delta growth → leak suspected):
+ *   - tweenManager.getAllTweens().length — Phaser 3.60+ canonical accessor;
+ *     fall back to internal _active array on older versions.
+ *   - children.length — Scene's display list size. Grows when builder
+ *     spawns ParticleEmitterManager / Sprite without destroying.
+ *
+ * Best-effort everywhere — any throwing accessor is caught and treated as 0.
+ */
+export const RUNTIME_SAMPLE_PROBE = `(() => {
+  if (typeof window === 'undefined' || typeof Phaser === 'undefined') return null;
+  const findGame = () => {
+    const isOk = (g) => g && typeof g === 'object' && g.isBooted === true && g.scene && g.scene.scenes;
+    const named = ['game', '__GAME__', '_game', 'phaserGame', 'GAME', 'gameInstance'];
+    for (const k of named) { if (isOk(window[k])) return window[k]; }
+    try {
+      for (const k of Object.keys(window)) {
+        if (named.includes(k)) continue;
+        try { if (isOk(window[k])) return window[k]; } catch { /* ignore */ }
+      }
+    } catch { /* ignore */ }
+    return null;
+  };
+  const g = findGame();
+  if (!g) return null;
+  const running = (g.scene.scenes || []).filter(s => s && s.sys && s.sys.settings && s.sys.settings.status === 5);
+  const main = running[0];
+  if (!main) return null;
+  let tweens = 0;
+  try {
+    const tm = main.tweens;
+    if (tm && typeof tm.getAllTweens === 'function') tweens = tm.getAllTweens().length;
+    else if (tm && Array.isArray(tm._active)) tweens = tm._active.length;
+  } catch { /* ignore */ }
+  let displayList = 0;
+  try {
+    if (main.children && typeof main.children.length === 'number') displayList = main.children.length;
+    else if (main.children && main.children.list && typeof main.children.list.length === 'number') displayList = main.children.list.length;
+  } catch { /* ignore */ }
+  let scrollX = 0, scrollY = 0;
+  try { scrollX = (main.cameras && main.cameras.main && main.cameras.main.scrollX) || 0; } catch { /* ignore */ }
+  try { scrollY = (main.cameras && main.cameras.main && main.cameras.main.scrollY) || 0; } catch { /* ignore */ }
+  let playerX = 0, playerY = 0;
+  try { playerX = (main.player && typeof main.player.x === 'number' && main.player.x) || 0; } catch { /* ignore */ }
+  try { playerY = (main.player && typeof main.player.y === 'number' && main.player.y) || 0; } catch { /* ignore */ }
+  let score = 0;
+  try {
+    const sm = main.scoreManager || main.score || main.scoreMgr;
+    if (sm) score = (typeof sm.distance === 'number' && sm.distance) || (typeof sm.score === 'number' && sm.score) || 0;
+  } catch { /* ignore */ }
+  return { tweens, displayList, scrollX, scrollY, playerX, playerY, score };
 })()`;
 
 export async function runPlaywrightSmoke(
@@ -376,6 +473,66 @@ export async function runPlaywrightSmoke(
 
       await new Promise((r) => setTimeout(r, CONSOLE_WATCH_MS));
 
+      // Stage 3 — runtime stress + progress/leak signal (v0.5 PR-RuntimeSmoke).
+      // Synthesizes controls.start[] keypresses for 3s and samples scene
+      // resource counters before/after. The signal pair surfaces the two
+      // 01KQS37Z capybara failure modes the deterministic D2 ground truth
+      // would otherwise miss:
+      //   1. low-jump (additive gravity / wrong key wired) → no progress
+      //      despite valid input.
+      //   2. particle / tween leak (per-event new ParticleEmitterManager,
+      //      delayedCall not removed on shutdown) → display list / tween
+      //      counts balloon.
+      // Best-effort: any throw / null sample → runtimeProgress='skipped'
+      // (informational only). Strict gating is applied downstream in
+      // qa-check.ts via CRUMB_QA_RUNTIME_STRICT.
+      let runtimeProgress: 'ok' | 'stalled' | 'skipped' = 'skipped';
+      let runtimeResourceDelta:
+        | { displayListDelta: number; tweenDelta: number; leakSuspected: boolean }
+        | undefined;
+      try {
+        const before = (await page.evaluate(RUNTIME_SAMPLE_PROBE)) as RuntimeSample | null;
+        if (before) {
+          const startKeys = controls?.start && controls.start.length > 0 ? controls.start : [];
+          // Fall back to common defaults when spec/build forgot to echo controls.
+          // Without this every controls-less game gets runtimeProgress='skipped'
+          // and the gate degrades to advisory-only.
+          const stressKeys = startKeys.length > 0 ? startKeys : ['Space', 'ArrowUp'];
+          const stressEnd = Date.now() + RUNTIME_STRESS_DURATION_MS;
+          while (Date.now() < stressEnd) {
+            for (const k of stressKeys) {
+              try {
+                await page.keyboard.press(k);
+              } catch {
+                /* unsupported key — skip */
+              }
+            }
+            await new Promise((r) => setTimeout(r, RUNTIME_STRESS_KEYPRESS_INTERVAL_MS));
+          }
+          const after = (await page.evaluate(RUNTIME_SAMPLE_PROBE)) as RuntimeSample | null;
+          if (after) {
+            const progressed =
+              after.scrollX > before.scrollX + 1 ||
+              after.scrollY > before.scrollY + 1 ||
+              after.playerX !== before.playerX ||
+              after.playerY < before.playerY - 1 || // platformer: jump = lower y
+              after.score > before.score;
+            runtimeProgress = progressed ? 'ok' : 'stalled';
+            const displayListDelta = after.displayList - before.displayList;
+            const tweenDelta = after.tweens - before.tweens;
+            runtimeResourceDelta = {
+              displayListDelta,
+              tweenDelta,
+              leakSuspected:
+                displayListDelta > RUNTIME_LEAK_DISPLAY_LIST_THRESHOLD ||
+                tweenDelta > RUNTIME_LEAK_TWEEN_THRESHOLD,
+            };
+          }
+        }
+      } catch {
+        /* Stage 3 best-effort; failure → skipped, doesn't block. */
+      }
+
       if (pageErrors.length > 0) {
         return {
           firstInteraction: 'fail',
@@ -384,6 +541,8 @@ export async function runPlaywrightSmoke(
           phaserBooted,
           phaserSceneRunning,
           phaserStartedViaControlsFallback,
+          runtimeProgress,
+          runtimeResourceDelta,
           reason: `pageerror: ${pageErrors[0]?.slice(0, 200)}`,
         };
       }
@@ -395,6 +554,8 @@ export async function runPlaywrightSmoke(
           phaserBooted,
           phaserSceneRunning,
           phaserStartedViaControlsFallback,
+          runtimeProgress,
+          runtimeResourceDelta,
           reason: `console error: ${consoleErrors[0]?.slice(0, 200)}`,
         };
       }
@@ -434,11 +595,24 @@ export async function runPlaywrightSmoke(
         phaserBooted,
         phaserSceneRunning,
         phaserStartedViaControlsFallback,
+        runtimeProgress,
+        runtimeResourceDelta,
       };
     } finally {
       await browser.close().catch(() => undefined);
     }
   });
+}
+
+/** Shape returned by RUNTIME_SAMPLE_PROBE — mirrored on the page-side IIFE. */
+interface RuntimeSample {
+  tweens: number;
+  displayList: number;
+  scrollX: number;
+  scrollY: number;
+  playerX: number;
+  playerY: number;
+  score: number;
 }
 
 // Minimal types for the playwright surface we touch — keeps this file
@@ -464,6 +638,8 @@ interface PlaywrightPage {
   // v0.5 PR-Controls — input synthesis surface for the Stage-2 fallback.
   keyboard: { press: (key: string, opts?: { delay?: number }) => Promise<void> };
   click(selector: string, opts?: { timeout?: number; force?: boolean }): Promise<void>;
+  // v0.5 PR-RuntimeSmoke — Stage 3 sample probe surface.
+  evaluate(fn: string): Promise<unknown>;
 }
 interface PlaywrightConsoleMsg {
   type: () => string;
