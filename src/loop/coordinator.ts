@@ -260,6 +260,20 @@ export async function runSession(opts: RunOptions): Promise<{ state: CrumbState 
     if (event.kind === 'session.start' && event.session_id === opts.sessionId) {
       alreadyStarted = true;
     }
+    // PR-VideoFlow-Round3 (2026-05-05) — mirror drainReduce's user.resume
+    // pre-check during replay too, so a transcript that contains a
+    // user.resume after a kind=done event re-enters with state.done=false
+    // and the next_speaker captured from the resume's own reducer case.
+    // Without this, `crumb resume --force` appended user.resume but on the
+    // re-entry replay the kind=done that the reducer set state.done=true
+    // for stayed sticky → drainReduce's outer `while (!state.done)` never
+    // entered → no spawn → silent finish. (See user smoke 01KQVSE9PC.)
+    if (
+      (event.kind === 'user.resume' || event.kind === 'user.intervene') &&
+      state.done
+    ) {
+      state = { ...state, done: false };
+    }
     state = reduce(state, event).state;
   }
 
