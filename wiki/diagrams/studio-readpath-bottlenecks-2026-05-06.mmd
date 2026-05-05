@@ -1,0 +1,73 @@
+%%{init: {
+  'theme': 'default',
+  'themeVariables': {
+    'fontSize': '12px',
+    'fontFamily': 'arial',
+    'lineColor': '#6366F1',
+    'primaryColor': '#dbeafe',
+    'primaryBorderColor': '#3b82f6',
+    'primaryTextColor': '#1e293b',
+    'secondaryColor': '#fef3c7',
+    'secondaryBorderColor': '#f59e0b',
+    'tertiaryColor': '#dcfce7',
+    'tertiaryBorderColor': '#22c55e',
+    'clusterBkg': '#f8fafc',
+    'clusterBorder': '#cbd5e1'
+  }
+}}%%
+flowchart LR
+
+  subgraph LOCAL ["Local FS"]
+    T["transcript.jsonl<br/>append-only<br/>500-50K lines"]
+    M["meta.json<br/>inbox.txt"]
+    A["artifacts/game/<br/>index.html + src/"]
+    L["agent-workspace/<br/>spawn-*.log"]
+  end
+
+  subgraph SERVER ["Studio server"]
+    W["chokidar watcher<br/>watcher.ts:62<br/>poll 250ms"]
+    JT["JsonlTail.pull<br/>jsonl-tail.ts:27<br/>incremental O-delta"]
+    H["in-memory history[]<br/>watcher.ts:188<br/>O(n) UNBOUNDED"]
+    CL["classifySessionState<br/>bootstrap.ts:51<br/>O(n) per poll"]
+    RM["serveSessions<br/>server.ts:313<br/>computeMetrics + history"]
+    RS["serveStream<br/>server.ts:814<br/>backfill ALL history via SSE"]
+    RA["serveArtifactFile<br/>server.ts:884<br/>readFile whole"]
+    PK["peekSessionStart<br/>watcher.ts:225<br/>readFile entire jsonl"]
+  end
+
+  subgraph CLIENT ["Studio client"]
+    C1["useTranscriptStream<br/>rolling window 5000"]
+    C2["useSessions<br/>react-query 30s"]
+    C3["useSessionsSseBridge"]
+  end
+
+  T -->|fs.watch| W
+  W -->|on add/change| JT
+  JT -->|new lines| H
+  PK -->|whole file| T
+  JT --> PK
+  H --> CL
+  H --> RM
+  H -->|ALL history dump| RS
+  A -->|whole file readFile| RA
+
+  RM -->|JSON 25MB at 5K events| C2
+  RS -->|SSE burst 25MB| C1
+  RA -->|iframe src| CLIENT
+  W -->|bus.publish state| C3
+
+  classDef bottleneck fill:#fee2e2,stroke:#dc2626,color:#991b1b,stroke-width:2px
+  classDef ok fill:#dcfce7,stroke:#22c55e,color:#166534,stroke-width:1px
+  classDef incremental fill:#fef3c7,stroke:#f59e0b,color:#854d0e
+
+  class JT incremental
+  class H bottleneck
+  class CL bottleneck
+  class RM bottleneck
+  class RS bottleneck
+  class RA bottleneck
+  class PK bottleneck
+  class W ok
+  class C1 ok
+  class C2 ok
+  class C3 ok
