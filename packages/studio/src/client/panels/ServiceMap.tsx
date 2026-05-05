@@ -152,24 +152,32 @@ interface ProviderShare {
 }
 
 function computeProviderMix(events: TranscriptEvent[]): ProviderShare[] {
-  // Read provider directly from agent.stop metadata (dispatcher stamps
-  // it via inferBindingFromAdapter). No UI-side inference — when the
-  // backend hasn't stamped it (legacy session), the bucket shows
-  // "unknown", which is the truthful state.
+  // PR-VideoFlow-Round3+ (2026-05-05) — sum tokens+cost across ALL events
+  // that carry metadata.provider, not just agent.stop. Pre-fix gemini-sdk's
+  // step.research.video stamped 27k+ video tokens but the agent.stop
+  // bucket was empty (adapter didn't return SpawnResult.usage), so
+  // Provider mix showed google 0% despite 27k tokens actually consumed
+  // (smoke 01KQVSE9PC). Live transcript proof: 5 google events with
+  // metadata stamped (1 step.research.video has tokens_in=27902,
+  // tokens_out=779) but agent.stop had nulls.
+  //
+  // Spawn count remains agent.stop-keyed — that's the canonical "how many
+  // subprocess spawns happened per provider" signal independent of token
+  // accounting.
   const map = new Map<string, ProviderShare>();
   for (const e of events) {
-    if (e.kind !== 'agent.stop') continue;
     const md = (e.metadata ?? {}) as {
       provider?: string;
       tokens_in?: number;
       tokens_out?: number;
       cost_usd?: number;
     };
-    const provider = md.provider ?? 'unknown';
+    if (!md.provider) continue;
+    const provider = md.provider;
     const cur = map.get(provider) ?? { provider, tokens: 0, cost: 0, spawns: 0 };
     cur.tokens += (md.tokens_in ?? 0) + (md.tokens_out ?? 0);
     cur.cost += md.cost_usd ?? 0;
-    cur.spawns += 1;
+    if (e.kind === 'agent.stop') cur.spawns += 1;
     map.set(provider, cur);
   }
   return [...map.values()].sort((a, b) => b.tokens - a.tokens);

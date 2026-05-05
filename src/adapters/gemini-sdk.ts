@@ -309,6 +309,14 @@ export class GeminiSdkAdapter implements Adapter {
     const evidenceIds: string[] = [];
     let cacheHits = 0;
     let cacheMisses = 0;
+    // PR-VideoFlow-Round3+ — accumulate per-clip usage so the adapter can
+    // surface aggregate SpawnResult.usage. Studio computeProviderMix
+    // historically keyed off agent.stop only; while the panel was relaxed
+    // to scan all events, agent.stop is still the canonical spawn-count
+    // signal so we keep it stamped from the dispatcher path.
+    let totalTokensIn = 0;
+    let totalTokensOut = 0;
+    let totalCacheRead = 0;
 
     type Pending = { uri: string; variant: ClassifiedRef['variant']; cacheKey: string };
     const pending: Pending[] = [];
@@ -412,6 +420,9 @@ export class GeminiSdkAdapter implements Adapter {
             cache_read: result.usageMetadata?.cachedContentTokenCount,
           },
         });
+        totalTokensIn += result.usageMetadata?.promptTokenCount ?? 0;
+        totalTokensOut += result.usageMetadata?.candidatesTokenCount ?? 0;
+        totalCacheRead += result.usageMetadata?.cachedContentTokenCount ?? 0;
       }
     }
 
@@ -446,9 +457,15 @@ export class GeminiSdkAdapter implements Adapter {
 
     return {
       exitCode: 0,
-      stdout: `gemini-sdk: ${evidenceIds.length} video evidence (${cacheHits}h/${cacheMisses}m), handed off to claude-local for text synthesis`,
+      stdout: `gemini-sdk: ${evidenceIds.length} video evidence (${cacheHits}h/${cacheMisses}m), handed off to researcher for Stage 2 text synthesis`,
       stderr: '',
       durationMs: Date.now() - start,
+      usage: {
+        tokens_in: totalTokensIn,
+        tokens_out: totalTokensOut,
+        cache_read: totalCacheRead,
+        model,
+      },
     };
   }
 }
