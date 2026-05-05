@@ -1,0 +1,53 @@
+%%{init: {
+  'theme': 'default',
+  'themeVariables': {
+    'fontSize': '13px',
+    'fontFamily': 'arial',
+    'lineColor': '#6366F1',
+    'primaryColor': '#dbeafe',
+    'primaryBorderColor': '#3b82f6',
+    'primaryTextColor': '#1e293b',
+    'secondaryColor': '#fef3c7',
+    'secondaryBorderColor': '#f59e0b',
+    'tertiaryColor': '#dcfce7',
+    'tertiaryBorderColor': '#22c55e',
+    'clusterBkg': '#f8fafc',
+    'clusterBorder': '#cbd5e1'
+  }
+}}%%
+flowchart TD
+    A[event arrives via tail] --> B[onMessage<br/>reduceQueue.push]
+    B --> C[drainReduce]
+
+    subgraph PreFix [Pre-fix gate — before PR #238]
+      D{!state.done?}
+      D -- false --> X[Loop exits.<br/>Event sits forever.]
+    end
+
+    subgraph PR238 [PR #238 — user-explicit unblock]
+      F{peek isUserUnblocker?<br/>user.intervene / user.resume}
+      F -- yes --> G[Clear state.done<br/>+ enter loop]
+    end
+
+    subgraph PR239 [PR #239 — verifier-autonomous drain]
+      H{state.budget_exhausted +<br/>verifier-tail kind?}
+      H -- judge.score / verify.result /<br/>handoff.rollback --> I[Drain through<br/>state.done unchanged]
+    end
+
+    C --> D
+    D -- true --> E[Reduce + dispatch]
+    F -- no --> D
+    H -- no --> F
+    G --> E
+    I --> E
+    E --> J[Effects dispatched<br/>spawn / write / etc]
+
+    classDef errorNode fill:#fee2e2,stroke:#dc2626,color:#991b1b,stroke-width:2px
+    classDef successNode fill:#dcfce7,stroke:#22c55e,color:#166534,stroke-width:2px
+    classDef startNode fill:#1e293b,stroke:#1e293b,color:#fff,font-weight:bold
+    classDef codeNode fill:#f1f5f9,stroke:#64748b,color:#1e293b,stroke-width:2px
+
+    class A startNode
+    class X errorNode
+    class G,I successNode
+    class B,C,E,J codeNode
