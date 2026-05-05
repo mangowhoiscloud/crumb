@@ -24,6 +24,7 @@ import { BrandMark } from './components/BrandMark';
 import { ThemeToggle } from './components/ThemeToggle';
 import { DensityToggle } from './components/DensityToggle';
 import { HealthBadge } from './components/HealthBadge';
+import { ReopenClosedTabsButton } from './components/ReopenClosedTabsButton';
 import { Sidebar } from './panels/Sidebar';
 import { Pipeline } from './panels/Pipeline';
 import { Waterfall } from './panels/Waterfall';
@@ -39,9 +40,10 @@ import { DetailRail } from './panels/DetailRail';
 import { SlashBar } from './panels/SlashBar';
 import { Scorecard } from './panels/Scorecard';
 import { ErrorBudgetStrip } from './panels/ErrorBudgetStrip';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useSessions, useSessionsSseBridge } from './hooks/useSessions';
 import { setActiveSession, useActiveSession } from './stores/selection';
+import { pushClosedTab, removeClosedTab, type ClosedTab } from './stores/closedTabs';
 
 const PANEL_COMPONENTS: Record<string, React.FC<IDockviewPanelProps>> = {
   sidebar: Sidebar,
@@ -58,9 +60,57 @@ const PANEL_COMPONENTS: Record<string, React.FC<IDockviewPanelProps>> = {
   detailRail: DetailRail,
 };
 
+/**
+ * Default panel definitions — used both for initial layout assembly
+ * AND for reopening a closed tab. Keeping the spec in one place means
+ * the reopener gets the same component / title / sizing the panel
+ * shipped with originally (no drift between "what it was" and "what
+ * it becomes when reopened").
+ */
+const DEFAULT_PANELS: Record<
+  string,
+  { component: string; title: string; initialWidth?: number; initialHeight?: number }
+> = {
+  sidebar: { component: 'sidebar', title: 'Sessions', initialWidth: 240 },
+  pipeline: { component: 'pipeline', title: 'Pipeline' },
+  waterfall: { component: 'waterfall', title: 'Waterfall' },
+  serviceMap: { component: 'serviceMap', title: 'Service Map' },
+  logs: { component: 'logs', title: 'Logs' },
+  output: { component: 'output', title: 'Output' },
+  transcript: { component: 'transcript', title: 'Transcript' },
+  toolCallTrace: { component: 'toolCallTrace', title: 'Tool Trace' },
+  versions: { component: 'versions', title: 'Versions' },
+  narrative: { component: 'narrative', title: 'Agent Narrative', initialHeight: 220 },
+  feed: { component: 'feed', title: 'Live Execution Feed' },
+  detailRail: { component: 'detailRail', title: 'Detail', initialWidth: 320 },
+};
+
 /** dockview ready handler — assemble the v1-equivalent topology in code. */
-function onReady(event: DockviewReadyEvent): void {
+function onReady(
+  event: DockviewReadyEvent,
+  apiRef: React.MutableRefObject<DockviewApi | null>,
+): void {
   const api: DockviewApi = event.api;
+  apiRef.current = api;
+
+  // PR #237 — capture user-initiated tab close into the closed-tabs
+  // store so the header dropdown can reopen them. dockview's
+  // onDidRemovePanel fires for ANY removal, including programmatic
+  // ones, but in practice the only removal path in Studio is the
+  // user clicking the close-X (we never call api.removePanel from
+  // code), so this is effectively "user closed it" = "remember it".
+  // The reopen path itself doesn't fire this — addPanel is the
+  // re-add, and removeClosedTab is called explicitly in `reopen()`
+  // below.
+  api.onDidRemovePanel((panel) => {
+    const componentKey = panel.view?.contentComponent;
+    if (!componentKey) return;
+    pushClosedTab({
+      id: panel.id,
+      title: panel.title ?? panel.id,
+      componentKey,
+    });
+  });
 
   // Sidebar (left column).
   const sidebar = api.addPanel({
@@ -154,6 +204,37 @@ export function App() {
   const sessions = useSessions();
   useSessionsSseBridge();
   const activeSession = useActiveSession();
+  // dockview api handle — captured in onReady so the header reopen
+  // button can call addPanel without prop-drilling through dockview.
+  const apiRef = useRef<DockviewApi | null>(null);
+
+  const reopenTab = useCallback((tab: ClosedTab) => {
+    const api = apiRef.current;
+    if (!api) return;
+    const spec = DEFAULT_PANELS[tab.id];
+    // If the panel id is one we know, use its spec (preserves correct
+    // title + sizing). Otherwise fall back to the captured snapshot —
+    // covers any future panels added without updating DEFAULT_PANELS.
+    const componentKey = spec?.component ?? tab.componentKey;
+    const title = spec?.title ?? tab.title;
+    // dockview throws if a panel with this id already exists. Belt
+    // and suspenders: if the user reopened it via another path, just
+    // focus the existing one and clean up the stack.
+    const existing = api.getPanel(tab.id);
+    if (existing) {
+      existing.api.setActive();
+      removeClosedTab(tab.id);
+      return;
+    }
+    api.addPanel({
+      id: tab.id,
+      component: componentKey,
+      title,
+      ...(spec?.initialWidth ? { initialWidth: spec.initialWidth } : {}),
+      ...(spec?.initialHeight ? { initialHeight: spec.initialHeight } : {}),
+    });
+    removeClosedTab(tab.id);
+  }, []);
 
   // Auto-select on first load: pick the live session if any, else the
   // most-recently-active. The /api/sessions response is sorted by
@@ -183,15 +264,14 @@ export function App() {
           style={{ fontFamily: 'var(--font-brand)', letterSpacing: '0.02em' }}
         >
           CRUMB
-          <span style={{ marginLeft: 6, color: 'var(--ink-subtle)', fontWeight: 700 }}>
-            STUDIO
-          </span>
+          <span style={{ marginLeft: 6, color: 'var(--ink-subtle)', fontWeight: 700 }}>STUDIO</span>
         </span>
         <span style={{ flex: 1 }} />
         <span style={{ color: 'var(--ink-subtle)', fontSize: 12 }}>
           {sessions.data ? `${sessions.data.sessions.length} sessions` : 'loading…'}
         </span>
         <HealthBadge />
+        <ReopenClosedTabsButton onReopen={reopenTab} />
         <DensityToggle />
         <ThemeToggle />
       </header>
@@ -202,7 +282,7 @@ export function App() {
       <div style={{ flex: 1, minHeight: 0 }}>
         <DockviewReact
           components={PANEL_COMPONENTS}
-          onReady={onReady}
+          onReady={(event) => onReady(event, apiRef)}
           className="dockview-theme-abyss"
         />
       </div>
