@@ -170,6 +170,54 @@ export const ScoresSchema = z
   })
   .passthrough();
 
+/**
+ * Stricter scorecard schema for the verifier's FINAL `kind=judge.score` event.
+ *
+ * Per the D1-D6 source-of-truth matrix (agents/verifier.md §"D1–D6 Source-of-Truth Matrix"):
+ *   - D1 (spec_fit), D3 (observability LLM half), D5 (intervention LLM half) are
+ *     `verifier-llm` — only the verifier knows these values; the reducer cannot
+ *     reconstruct them. Missing → no scorecard at all.
+ *   - D2 (exec), D6 (portability) are `qa-check-effect` — looked up from the prior
+ *     `kind=qa.result`. The reducer can fill these in if the verifier omits them,
+ *     so they remain OPTIONAL on the scorecard schema.
+ *   - D4 (convergence) is `reducer-auto` — same reasoning, optional.
+ *   - `aggregate` + `verdict` are required so downstream consumers
+ *     (Studio Scorecard, summary aggregator, OTel export) can render without
+ *     body-text fallback parsing (PR #235's body fallback was the patch for the
+ *     missing-fields case; this schema is the upstream prevention).
+ *
+ * Soft-fail by default (CRUMB_DATA_STRICT=0): the audit event flags the gap and
+ * lets the round continue. Strict mode rejects the event outright.
+ */
+export const JudgeScoreFinalScoresSchema = z
+  .object({
+    D1: ScoreDimensionSchema,
+    D2: ScoreDimensionSchema.optional(),
+    D3: ScoreDimensionSchema,
+    D4: ScoreDimensionSchema.optional(),
+    D5: ScoreDimensionSchema,
+    D6: ScoreDimensionSchema.optional(),
+    aggregate: z.number(),
+    verdict: z.enum(['PASS', 'PARTIAL', 'FAIL', 'REJECT']),
+    feedback: z.string().optional(),
+    courteval: z
+      .object({
+        grader_msg_id: z.string().optional(),
+        critic_msg_id: z.string().optional(),
+        defender_msg_id: z.string().optional(),
+        regrader_msg_id: z.string().optional(),
+      })
+      .passthrough()
+      .optional(),
+    audit_violations: z.array(z.string()).optional(),
+    deviation: z
+      .object({ type: z.enum(['Critical', 'Important', 'Minor']).optional() })
+      .passthrough()
+      .optional(),
+    suggested_change: z.string().optional(),
+  })
+  .passthrough();
+
 // ─────────────────────────────────────────────────────────────────────────
 // 5 core kind=<X>.data schemas
 // ─────────────────────────────────────────────────────────────────────────
@@ -282,9 +330,13 @@ export const QaResultDataSchema = z
  */
 export function validateScores(scores: unknown): { ok: true } | { ok: false; findings: string[] } {
   if (scores === undefined || scores === null) return { ok: true };
-  const result = ScoresSchema.safeParse(scores);
-  if (result.success) return { ok: true };
-  const findings = result.error.issues.map(
+  // Two-layer check: the strict scorecard contract first (D1/D3/D5/aggregate/
+  // verdict required per source-of-truth matrix), then the permissive shape
+  // for any extra fields. Issues are reported under one umbrella so the audit
+  // event lists every missing dim in one go.
+  const finalResult = JudgeScoreFinalScoresSchema.safeParse(scores);
+  if (finalResult.success) return { ok: true };
+  const findings = finalResult.error.issues.map(
     (i) => `judge_score_schema_invalid: ${i.path.join('.') || '<root>'} — ${i.message}`,
   );
   return { ok: false, findings };

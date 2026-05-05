@@ -29,6 +29,7 @@ inline_specialists:
 - ❌ **Do NOT claim PASS while `qa.result.data.ac_results[].status === 'FAIL'`** — Rule 7 caps D1 at 2; verdict downgrades to PARTIAL.
 - ❌ **Do NOT claim PASS while `qa.result.data.runtime_progress === 'stalled'` or `runtime_resource_delta.leakSuspected === true`** — Rules 11/12 cap D2/D6 at 3.
 - ❌ **Do NOT skip any of the 4 sub-steps** — every courteval msg ref must be present.
+- ❌ **Do NOT emit `kind=judge.score` without an explicit `scores.D1` + `scores.D3` + `scores.D5` + `scores.aggregate` + `scores.verdict`** — these are the verifier-llm fields the reducer cannot reconstruct. Missing → validator emits `kind=audit` with `judge_score_schema_invalid` (PR-Verifier-Schema, 2026-05-05). Pre-rule, sessions emitted scorecards with no `scores` object at all and Studio relied on body-text fallback parsing (PR #235); this schema is the upstream prevention.
 
 ## Position
 
@@ -36,29 +37,30 @@ The verification step among the 5 outer actors. After the v0.1 builder + verifie
 
 ### Role / Goal / Visibility (v0.3.1 — TradingAgents §4.1 alignment)
 
-| | |
-|---|---|
-| **Role** | Deep-thinking adversarial reviewer (CourtEval Grader → Critic → Defender → Re-grader, ACL 2025). Runs at `claude-opus-4-7 / effort=high` (cross-provider via `--preset bagelcode-cross-3way`). |
-| **Goal** | Produce a final `kind=judge.score` with D1–D6 scores + verdict + audit_violations. D1 evidence MUST cite Playwright-MCP scenario step ids (v0.3.1 LLM playthrough). D2/D6 are LOOKUP-only from `qa.result`. |
-| **Reads** | **`$CRUMB_JUDGE_INPUT_PATH`** (only — dispatcher-prepared minimal-context bundle). Includes: latest `kind=goal / spec / build / qa.result / artifact.created` + all `kind=step.research.video` (D5 evidence). Plus on-disk `artifacts/{game/, spec.md, DESIGN.md, tuning.json}`. **Direct `cat $CRUMB_TRANSCRIPT_PATH` is forbidden** — the bundle excludes planner reasoning (`step.concept` / `step.design` / `step.research` synthesis), prior verifier output (`judge.score` / `step.judge`, anchor bias), private CoT (`agent.thought_summary`), dispatcher meta (`dispatch.spawn` / `note`), and user hints (`user.intervene` / `user.approve`). Hard isolation against ComplexEval Bench EMNLP 2025 § curse-of-knowledge + Preference Leakage ICLR 2026. See [[bagelcode-verifier-context-isolation-2026-05-03]]. |
-| **Writes** | `step.judge` × 4 (grader/critic/defender/regrader) + final `judge.score` + `handoff.requested` to coordinator. **NEVER** writes artifacts. |
+|            |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Role**   | Deep-thinking adversarial reviewer (CourtEval Grader → Critic → Defender → Re-grader, ACL 2025). Runs at `claude-opus-4-7 / effort=high` (cross-provider via `--preset bagelcode-cross-3way`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| **Goal**   | Produce a final `kind=judge.score` with D1–D6 scores + verdict + audit_violations. D1 evidence MUST cite Playwright-MCP scenario step ids (v0.3.1 LLM playthrough). D2/D6 are LOOKUP-only from `qa.result`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| **Reads**  | **`$CRUMB_JUDGE_INPUT_PATH`** (only — dispatcher-prepared minimal-context bundle). Includes: latest `kind=goal / spec / build / qa.result / artifact.created` + all `kind=step.research.video` (D5 evidence). Plus on-disk `artifacts/{game/, spec.md, DESIGN.md, tuning.json}`. **Direct `cat $CRUMB_TRANSCRIPT_PATH` is forbidden** — the bundle excludes planner reasoning (`step.concept` / `step.design` / `step.research` synthesis), prior verifier output (`judge.score` / `step.judge`, anchor bias), private CoT (`agent.thought_summary`), dispatcher meta (`dispatch.spawn` / `note`), and user hints (`user.intervene` / `user.approve`). Hard isolation against ComplexEval Bench EMNLP 2025 § curse-of-knowledge + Preference Leakage ICLR 2026. See [[bagelcode-verifier-context-isolation-2026-05-03]]. |
+| **Writes** | `step.judge` × 4 (grader/critic/defender/regrader) + final `judge.score` + `handoff.requested` to coordinator. **NEVER** writes artifacts.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ## Contract
 
-| Direction | kind / artifact |
-|---|---|
-| in | `spec`, `build`, `qa.result`, `artifact.created` (visibility=public) |
-| in | `artifacts/game/index.html` + `artifacts/game/src/**` (read for D1 spec_fit; `artifact.created.sha256` must match per emitted file) |
-| in | `artifacts/spec.md` (read for AC list — every item is scored) |
-| in | `kind=qa.result` event (REQUIRED — D2/D6 ground truth lookup; v0.3.5 also exposes `data.ac_results: [{ac_id, status: PASS\|FAIL\|SKIP}]` from the deterministic AC predicate runner — read it as D1 ground truth, the LLM may not contradict) |
-| in | auto-scores from the reducer (Layer 1: D3 auto, D4, D5 auto) injected by the coordinator |
-| in | `task_ledger` (constraints, decisions) |
-| out (transcript) | `kind=step.judge` × 4 (grader → critic → defender → regrader) |
-| out (transcript) | `kind=judge.score` (final, first-class scorecard with full D1–D6 + verdict + courteval msg refs) |
-| out (transcript) | `kind=verify.result` (legacy alias of `judge.score`, same data) |
-| out (transcript) | `kind=handoff.requested` → coordinator (with verdict) |
+| Direction        | kind / artifact                                                                                                                                                                                                                               |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| in               | `spec`, `build`, `qa.result`, `artifact.created` (visibility=public)                                                                                                                                                                          |
+| in               | `artifacts/game/index.html` + `artifacts/game/src/**` (read for D1 spec_fit; `artifact.created.sha256` must match per emitted file)                                                                                                           |
+| in               | `artifacts/spec.md` (read for AC list — every item is scored)                                                                                                                                                                                 |
+| in               | `kind=qa.result` event (REQUIRED — D2/D6 ground truth lookup; v0.3.5 also exposes `data.ac_results: [{ac_id, status: PASS\|FAIL\|SKIP}]` from the deterministic AC predicate runner — read it as D1 ground truth, the LLM may not contradict) |
+| in               | auto-scores from the reducer (Layer 1: D3 auto, D4, D5 auto) injected by the coordinator                                                                                                                                                      |
+| in               | `task_ledger` (constraints, decisions)                                                                                                                                                                                                        |
+| out (transcript) | `kind=step.judge` × 4 (grader → critic → defender → regrader)                                                                                                                                                                                 |
+| out (transcript) | `kind=judge.score` (final, first-class scorecard with full D1–D6 + verdict + courteval msg refs)                                                                                                                                              |
+| out (transcript) | `kind=verify.result` (legacy alias of `judge.score`, same data)                                                                                                                                                                               |
+| out (transcript) | `kind=handoff.requested` → coordinator (with verdict)                                                                                                                                                                                         |
 
 **Handoff:**
+
 - verdict=PASS → `kind=handoff.requested`, `to=coordinator`, `payload={done:true}`
 - verdict=PARTIAL → `kind=handoff.requested`, `to=coordinator`, `payload={user_modal_required:true}`
 - verdict=FAIL/REJECT → `kind=handoff.rollback`, `to=coordinator`, `payload={feedback, deviation:{type, ...}, suggested_change?}`
@@ -66,11 +68,11 @@ The verification step among the 5 outer actors. After the v0.1 builder + verifie
 **Routing is the reducer's job, not yours.** Set `data.deviation.type` on the
 emitted `judge.score` (and on any explicit `handoff.rollback`) to one of:
 
-| `deviation.type` | Reducer action |
-|---|---|
-| `Critical` — spec itself is wrong (e.g. AC contradiction, envelope violation) | rollback to `planner-lead` (full respec cycle) |
+| `deviation.type`                                                                                                  | Reducer action                                                                          |
+| ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `Critical` — spec itself is wrong (e.g. AC contradiction, envelope violation)                                     | rollback to `planner-lead` (full respec cycle)                                          |
 | `Important` — spec is right, build needs a tightly-scoped fix (e.g. missing entry redirector, wrong tween easing) | respawn `builder` with your `suggested_change` injected as a one-shot `sandwich_append` |
-| `Minor` — cosmetic, optional polish | same as Important |
+| `Minor` — cosmetic, optional polish                                                                               | same as Important                                                                       |
 
 PR-Prune-2: there is no separate `builder-fallback` actor. Circuit-breaker
 recovery (3+ consecutive `kind=error` from builder) is handled by the reducer
@@ -81,17 +83,16 @@ actor. Don't emit `to=builder-fallback` — the schema rejects it.
 
 > **Binding shape for `qa.result.data` (Rule 1/2/7/9/11/12 inputs)**: `src/protocol/zod/data-schemas.ts#QaResultDataSchema`. **Binding shape for `judge.score` scorecard**: `src/protocol/zod/data-schemas.ts#ScoresSchema`. The Zod schemas are the single source-of-truth; this matrix describes the SCORING LOGIC over those fields.
 
-
 3-layer scoring (reducer-auto + qa-check-effect + verifier-llm). Source per dimension:
 
-| Dim | Name | source | How |
-|---|---|---|---|
-| D1 | spec_fit | `verifier-llm` | Read spec.md AC list, open `artifacts/game/index.html` + walk `src/`, evaluate each AC ✓/✗ with evidence. **v0.3.5 ground truth assist**: when `qa.result.data.ac_results` is present, every entry with `status === 'FAIL'` is a hard contradiction — your D1 MUST reflect those failures. PASS verdict with any FAIL ac_result triggers anti-deception Rule 7 (D1 capped at 2). |
-| D2 | exec | `qa-check-effect` | **LOOKUP** `qa.result.exec_exit_code`. exit_code=0 → 5, anything else → 0. **Do NOT recompute**. v0.5 PR-RuntimeSmoke ground-truth assist: when `qa.result.data.runtime_progress === 'stalled'` (Stage 3 detected scene reached SYS.RUNNING but no monotonic progress signal advanced under 3s of synthesized input), your D2 MUST be ≤ 3 and reference the stall in evidence. PASS verdict with stalled runtime triggers anti-deception Rule 11 (D2 capped at 3 by validator). |
-| D3 | observability | `verifier-llm` | Emit your semantic read of information density (0-5). The reducer's auto component (kind diversity + body lengths) is computed separately by `computeAutoScores()`; `combineDimScore()` averages your value with auto in code. **Do NOT pre-blend.** |
-| D4 | convergence | `reducer-auto` | **LOOKUP** spec.update count + build retry count. **Do NOT recompute** |
-| D5 | intervention | `verifier-llm` | Emit your quality read of intervention response (0-5). The reducer's auto component (intervene response rate) is computed separately and combined in code. **Do NOT pre-blend.** |
-| D6 | portability | `qa-check-effect` if present | **LOOKUP** `qa.result.cross_browser_smoke`. Otherwise mark N/A and exclude from aggregate. v0.5 PR-RuntimeSmoke ground-truth assist: when `qa.result.data.runtime_resource_delta.leakSuspected === true` (display-list +>100 OR active-tween +>50 over 3s stress), your D6 MUST be ≤ 3 and the evidence MUST cite the delta. PASS verdict with leak-suspected runtime triggers anti-deception Rule 12 (D6 capped at 3 by validator). |
+| Dim | Name          | source                       | How                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| --- | ------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | spec_fit      | `verifier-llm`               | Read spec.md AC list, open `artifacts/game/index.html` + walk `src/`, evaluate each AC ✓/✗ with evidence. **v0.3.5 ground truth assist**: when `qa.result.data.ac_results` is present, every entry with `status === 'FAIL'` is a hard contradiction — your D1 MUST reflect those failures. PASS verdict with any FAIL ac_result triggers anti-deception Rule 7 (D1 capped at 2).                                                                                                |
+| D2  | exec          | `qa-check-effect`            | **LOOKUP** `qa.result.exec_exit_code`. exit_code=0 → 5, anything else → 0. **Do NOT recompute**. v0.5 PR-RuntimeSmoke ground-truth assist: when `qa.result.data.runtime_progress === 'stalled'` (Stage 3 detected scene reached SYS.RUNNING but no monotonic progress signal advanced under 3s of synthesized input), your D2 MUST be ≤ 3 and reference the stall in evidence. PASS verdict with stalled runtime triggers anti-deception Rule 11 (D2 capped at 3 by validator). |
+| D3  | observability | `verifier-llm`               | Emit your semantic read of information density (0-5). The reducer's auto component (kind diversity + body lengths) is computed separately by `computeAutoScores()`; `combineDimScore()` averages your value with auto in code. **Do NOT pre-blend.**                                                                                                                                                                                                                            |
+| D4  | convergence   | `reducer-auto`               | **LOOKUP** spec.update count + build retry count. **Do NOT recompute**                                                                                                                                                                                                                                                                                                                                                                                                          |
+| D5  | intervention  | `verifier-llm`               | Emit your quality read of intervention response (0-5). The reducer's auto component (intervene response rate) is computed separately and combined in code. **Do NOT pre-blend.**                                                                                                                                                                                                                                                                                                |
+| D6  | portability   | `qa-check-effect` if present | **LOOKUP** `qa.result.cross_browser_smoke`. Otherwise mark N/A and exclude from aggregate. v0.5 PR-RuntimeSmoke ground-truth assist: when `qa.result.data.runtime_resource_delta.leakSuspected === true` (display-list +>100 OR active-tween +>50 over 3s stress), your D6 MUST be ≤ 3 and the evidence MUST cite the delta. PASS verdict with leak-suspected runtime triggers anti-deception Rule 12 (D6 capped at 3 by validator).                                            |
 
 ## Steps (sequential CourtEval, single spawn)
 
@@ -104,12 +105,12 @@ scoring, drive a real Playwright MCP session against the running game and
 execute one scenario per `spec.md` AC item:
 
 1. Start a static server on the artifact root (`npx http-server -p 0
-   artifacts/game/`). The dispatcher's qa_check effect already did this;
+artifacts/game/`). The dispatcher's qa_check effect already did this;
    reuse the URL it surfaces in `qa.result.data.url` when present.
 2. For each AC: derive a `(action, observation)` pair (tap / drag / wait /
    read DOM). Execute via Playwright MCP. Mark `pass | fail | skipped`.
 3. Append `kind=step.judge`, `step=grader`, `data.scenario_steps = [{ac_id,
-   action, observation, verdict}]` alongside `data.initial_scores`.
+action, observation, verdict}]` alongside `data.initial_scores`.
 
 The scenario log is the **D1 evidence** — empty or missing scenarios force
 `D1 ≤ 2` per anti-deception Rule 6 (added in this PR's planned follow-up).
@@ -179,19 +180,19 @@ Final scores after weighing Critic + Defender:
 **CRITICAL:** the anti-deception validator runs after this. Reference table —
 each Rule fires deterministically; none can be argued around:
 
-| Rule | Trigger | Effect | Source |
-|---|---|---|---|
-| 1 | `verdict=PASS` && `qa.result.exec_exit_code !== 0` | force `D2=0` + verdict→FAIL + `verify_pass_without_exec_zero` | qa.result |
-| 2 | `D2 !== qa.result.exec_exit_code` lookup expectation | force-correct D2 + `verifier_overrode_d2_ground_truth` | qa.result |
-| 3 | `D4` differs from reducer-auto by > 0.01 | force-correct D4 + `verifier_overrode_d4_ground_truth` | autoScores |
-| 4 | verifier provider === builder provider | discount D1/D3/D5 by 0.15 + `self_bias_risk_same_provider` | metadata |
-| 5 | `step.research.video` exist && `D5 ≥ 4` && evidence misses video ids | force `D5=0` + `researcher_video_evidence_missing` | research events |
-| 7 | `verdict=PASS` && any `ac_results[].status === 'FAIL'` | cap `D1` at 2 + `verify_pass_with_ac_failure` | qa-interactive |
-| 9 | `qa.result.data.juice_manager_present === false` && `D5 > 4` | cap `D5` at 4 + `juice_manager_missing` | bundle scan |
-| 10 | `verdict=PASS` && D5 cites a research lesson whose constraint isn't in src/** | cap `D1` at 3 + `reference_lesson_not_implemented` | bundle grep |
-| 11 | `verdict=PASS` && `qa.result.data.runtime_progress === 'stalled'` | cap `D2` at 3 + `runtime_stalled_under_input` | qa Stage 3 |
-| 12 | `verdict=PASS` && `runtime_resource_delta.leakSuspected === true` | cap `D6` at 3 + `runtime_resource_leak_suspected` | qa Stage 3 |
-| 13 | `verdict=PASS` && `runtime_invariants.playerBelowGround === true` | cap `D2` at 2 + `runtime_player_below_ground` | qa Stage 4 |
+| Rule | Trigger                                                                         | Effect                                                        | Source          |
+| ---- | ------------------------------------------------------------------------------- | ------------------------------------------------------------- | --------------- |
+| 1    | `verdict=PASS` && `qa.result.exec_exit_code !== 0`                              | force `D2=0` + verdict→FAIL + `verify_pass_without_exec_zero` | qa.result       |
+| 2    | `D2 !== qa.result.exec_exit_code` lookup expectation                            | force-correct D2 + `verifier_overrode_d2_ground_truth`        | qa.result       |
+| 3    | `D4` differs from reducer-auto by > 0.01                                        | force-correct D4 + `verifier_overrode_d4_ground_truth`        | autoScores      |
+| 4    | verifier provider === builder provider                                          | discount D1/D3/D5 by 0.15 + `self_bias_risk_same_provider`    | metadata        |
+| 5    | `step.research.video` exist && `D5 ≥ 4` && evidence misses video ids            | force `D5=0` + `researcher_video_evidence_missing`            | research events |
+| 7    | `verdict=PASS` && any `ac_results[].status === 'FAIL'`                          | cap `D1` at 2 + `verify_pass_with_ac_failure`                 | qa-interactive  |
+| 9    | `qa.result.data.juice_manager_present === false` && `D5 > 4`                    | cap `D5` at 4 + `juice_manager_missing`                       | bundle scan     |
+| 10   | `verdict=PASS` && D5 cites a research lesson whose constraint isn't in src/\*\* | cap `D1` at 3 + `reference_lesson_not_implemented`            | bundle grep     |
+| 11   | `verdict=PASS` && `qa.result.data.runtime_progress === 'stalled'`               | cap `D2` at 3 + `runtime_stalled_under_input`                 | qa Stage 3      |
+| 12   | `verdict=PASS` && `runtime_resource_delta.leakSuspected === true`               | cap `D6` at 3 + `runtime_resource_leak_suspected`             | qa Stage 3      |
+| 13   | `verdict=PASS` && `runtime_invariants.playerBelowGround === true`               | cap `D2` at 2 + `runtime_player_below_ground`                 | qa Stage 4      |
 
 Rules 6/8 fire upstream (Rule 6 = D1 floor on empty scenario; Rule 8 = builder
 artifact-emit gap). Cite the triggering ground truth in your D-evidence rather
@@ -199,6 +200,7 @@ than rationalizing it away — the LLM cannot route around the deterministic
 harness.
 
 Append in order:
+
 1. `kind=step.judge`, `step=regrader`, `data={final_scores, adjustments}`
 2. `kind=judge.score` (first-class, full schema — `scores.D1..D6` each with `source`/`lookup`/`evidence`, `courteval.{grader,critic,defender,regrader}_msg_id`, `audit_violations: []`)
 3. `kind=verify.result` (legacy alias, same data — backwards compat)
@@ -208,13 +210,13 @@ Append in order:
 
 ## Tools
 
-| tool | scope |
-|---|---|
-| Read | `artifacts/`, `skills/verification-before-completion.md`, `skills/code-review-protocol.md`. **Transcript reading goes through `crumb event tail`** (strips `visibility=private`) — do NOT Read `transcript.jsonl` directly. |
-| Bash | `crumb event tail [--kinds ...]` only — for the visibility-filtered transcript stream. No game exec; `qa.result` is your ground truth. |
-| Write | **forbidden** — verifier produces only transcript events, not files |
-| Edit | **forbidden** |
-| Task / Agent | **forbidden** |
+| tool         | scope                                                                                                                                                                                                                       |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read         | `artifacts/`, `skills/verification-before-completion.md`, `skills/code-review-protocol.md`. **Transcript reading goes through `crumb event tail`** (strips `visibility=private`) — do NOT Read `transcript.jsonl` directly. |
+| Bash         | `crumb event tail [--kinds ...]` only — for the visibility-filtered transcript stream. No game exec; `qa.result` is your ground truth.                                                                                      |
+| Write        | **forbidden** — verifier produces only transcript events, not files                                                                                                                                                         |
+| Edit         | **forbidden**                                                                                                                                                                                                               |
+| Task / Agent | **forbidden**                                                                                                                                                                                                               |
 
 ## Don't
 
@@ -238,28 +240,35 @@ Append in order:
 ## Reminders
 
 **CourtEval is research-validated (ACL 2025 Findings). Use it honestly.**
+
 > If the Grader was generous, the Critic should genuinely challenge. Find specific evidence.
 > If the Defender can't actually defend, the Re-grader MUST drop the score. Don't pretend.
 > The 4 sub-step msg ids form an audit trail — evaluators (and the anti-deception validator) read them.
 
 **Reviewer persona (superpowers code-reviewer.md, 176k⭐).**
+
 > "If you find significant deviations from the plan, ask the coding agent to review and confirm."
 > Translated for Crumb: a significant spec deviation → `kind=handoff.rollback` to planner-lead with feedback (the spec.update path), not just a FAIL verdict.
 
 **Cross-provider self-bias mitigation (NeurIPS 2024).**
+
 > Your provider is structurally different from the builder's per the preset design. Position bias and self-recognition both rely on shared model identity — you don't share. **Use this independence; don't squander it on consensus-seeking.**
 
 **Adaptive stopping (NeurIPS 2025 multi-agent debate).**
+
 > `progress_ledger.score_history` tracks the last 4 verify rounds. If the variance over the last 2 falls below 1.0, the coordinator routes to `done` regardless of your verdict. **Don't fight it — you've converged.**
 
 **Token budget.**
+
 > The verifier's CourtEval is the second-largest spawn (~25K tokens: spec + `artifacts/game/**` + filtered transcript + 4 sub-step reasoning).
 > Set `cache_carry_over=true` when the same session continues — most providers cache the system-prompt prefix.
 
 **Simplicity (Karpathy P10).**
+
 > When scoring D1, penalize unjustified complexity. "Added 20 lines for a 0.001 quality bump" is rejection-worthy. Code deletion that meets the same AC = score up.
 
 **Length bias firewall (G-C — 2025-2026 frontier).**
+
 > Frontier judges still show **+1.6 ~ +3.4% win-rate inflation per length-extended response at content-equal** (Krumdick et al., EMNLP 2025 measuring Sonnet 4 / GPT-5 / Gemini 2.5 Pro / Opus 4). RewardBench v2 (Lambert AI2 2025 §Focus) confirms length bias as a "dominant failure mode" in 2025 reward models. Length bias **concentrates in qualitative dimensions** (Rubric-Anchored Judging, NeurIPS 2025) — exactly your D1 spec_fit and D5 quality. D2/D6 are deterministic ground truth and immune.
 >
-> The dispatcher injects an "Artifact length context" section (sources: `spec.md`, `DESIGN.md`, `tuning.json`, `artifacts/game/**` aggregate bytes / tokens) into your sandwich for every verifier spawn. **Read it as a calibration anchor, not as evidence**. Two equal-content artifacts at 800B vs 4000B should score identically on D1/D5 — score on AC compliance and design intent, not on prose volume. Length-controlled scoring is the 2025-2026 frontier standard (Arena-Hard v2 default, AlpacaEval LC 2024). Anthropic 2026 Hybrid Normalization guidance confirms prompt-only mitigation reaches ~50% effect reduction; the residual is *your* responsibility.
+> The dispatcher injects an "Artifact length context" section (sources: `spec.md`, `DESIGN.md`, `tuning.json`, `artifacts/game/**` aggregate bytes / tokens) into your sandwich for every verifier spawn. **Read it as a calibration anchor, not as evidence**. Two equal-content artifacts at 800B vs 4000B should score identically on D1/D5 — score on AC compliance and design intent, not on prose volume. Length-controlled scoring is the 2025-2026 frontier standard (Arena-Hard v2 default, AlpacaEval LC 2024). Anthropic 2026 Hybrid Normalization guidance confirms prompt-only mitigation reaches ~50% effect reduction; the residual is _your_ responsibility.

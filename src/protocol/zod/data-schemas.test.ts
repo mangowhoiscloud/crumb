@@ -21,6 +21,7 @@ import {
   UserInterveneDataSchema,
   VerifyResultDataSchema,
   validateEventData,
+  validateScores,
 } from './data-schemas.js';
 
 describe('ControlsSchema', () => {
@@ -239,5 +240,70 @@ describe('validateEventData (cli.ts firewall hook)', () => {
       expect(r.findings.length).toBeGreaterThan(0);
       expect(r.findings[0]).toContain('build_data_schema_invalid');
     }
+  });
+});
+
+describe('validateScores (kind=judge.score scorecard)', () => {
+  // PR-Verifier-Schema (2026-05-05): the verifier-llm fields D1/D3/D5 +
+  // aggregate + verdict MUST be present. The qa-check-effect (D2/D6) and
+  // reducer-auto (D4) fields stay optional — the reducer fills them in.
+  // Pre-PR the schema was permissive; sessions silently emitted scorecards
+  // with no `scores` object at all and Studio relied on body-text fallback
+  // parsing (PR #235). This test pins the upstream contract.
+  it('accepts a complete scorecard with D1/D3/D5 + aggregate + verdict', () => {
+    const r = validateScores({
+      D1: { score: 4, source: 'verifier-llm' },
+      D3: { score: 3, source: 'verifier-llm' },
+      D5: { score: 4, source: 'verifier-llm' },
+      aggregate: 22,
+      verdict: 'PASS',
+    });
+    expect(r.ok).toBe(true);
+  });
+
+  it('rejects a scorecard missing D1 (verifier-llm field)', () => {
+    const r = validateScores({
+      D3: { score: 3, source: 'verifier-llm' },
+      D5: { score: 4, source: 'verifier-llm' },
+      aggregate: 18,
+      verdict: 'PARTIAL',
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.findings.some((f) => f.includes('D1'))).toBe(true);
+    }
+  });
+
+  it('rejects a scorecard missing aggregate or verdict', () => {
+    const noAgg = validateScores({
+      D1: { score: 4, source: 'verifier-llm' },
+      D3: { score: 3, source: 'verifier-llm' },
+      D5: { score: 4, source: 'verifier-llm' },
+      verdict: 'PASS',
+    });
+    expect(noAgg.ok).toBe(false);
+    const noVerdict = validateScores({
+      D1: { score: 4, source: 'verifier-llm' },
+      D3: { score: 3, source: 'verifier-llm' },
+      D5: { score: 4, source: 'verifier-llm' },
+      aggregate: 22,
+    });
+    expect(noVerdict.ok).toBe(false);
+  });
+
+  it('accepts a scorecard with D2/D4/D6 (lookup fields) absent — reducer fills these', () => {
+    const r = validateScores({
+      D1: { score: 5, source: 'verifier-llm' },
+      D3: { score: 4, source: 'verifier-llm' },
+      D5: { score: 5, source: 'verifier-llm' },
+      aggregate: 28,
+      verdict: 'PASS',
+    });
+    expect(r.ok).toBe(true);
+  });
+
+  it('returns ok=true for absent scores object (validator handles upstream)', () => {
+    expect(validateScores(undefined)).toEqual({ ok: true });
+    expect(validateScores(null)).toEqual({ ok: true });
   });
 });
