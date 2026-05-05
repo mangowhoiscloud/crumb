@@ -147,6 +147,23 @@ export interface SpawnRequest {
    * stamp to fold actor responses under the originating user input.
    */
   consumedIntervenIds?: string[];
+  /**
+   * PR-VideoFlow — list of video references (YouTube URLs / sandboxed local
+   * paths under `sessions/<id>/inbox/`) the researcher actor should process.
+   * Set by the dispatcher only when spawning researcher on a goal that
+   * carried `data.video_refs`. Adapters inline the URLs into the prompt
+   * body (or env, depending on the harness) so the LLM has explicit access
+   * without depending on tool-use to read transcript.jsonl. The mock adapter
+   * ignores this field; binary-CLI adapters (gemini-local / claude-local /
+   * codex-local) all accept and route it through.
+   *
+   * The `cache_key` metadata stamping (sha256(video_ref + model +
+   * prompt_version)) used to live in the gemini-sdk adapter; with the SDK
+   * retired, the cache_key is now stamped by the researcher's own emission
+   * via `crumb event` (sandwich-driven), so this field is purely about
+   * surfacing the URLs to the LLM, not deduplication.
+   */
+  videoRefs?: string[];
 }
 
 export interface SpawnResult {

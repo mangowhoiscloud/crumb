@@ -62,7 +62,7 @@ effort = "high"
 
 # Verifier extended thinking — highest leverage actor per Snell ICLR 2025.
 # Defaults to ambient claude-code so a single-auth checkout works; switch via
-# `crumb model "verifier 모델을 gemini-3-1-pro 로"` or `--preset bagelcode-cross-3way`
+# `crumb model "verifier 모델을 gemini-3.1-pro-preview 로"` or `--preset bagelcode-cross-3way`
 # when cross-provider self-bias mitigation is desired.
 [actors."verifier"]
 harness = "claude-code"

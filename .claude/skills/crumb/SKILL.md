@@ -225,8 +225,8 @@ Reads the adapter-native session id (Claude Code `--resume` / Codex `--thread`) 
 | Preset | Composition | Install / auth required | Use case |
 |---|---|---|---|
 | **(no preset)** ambient | Follows the entry host (e.g. claude-code + claude-opus-4-7) — Crumb does NOT decide bindings | One auth on the entry host | Simple entry, use the env as-is. **Single-host environments (e.g. Claude Max only) live here.** |
-| **`bagelcode-cross-3way`** | builder=codex+gpt-5.5-codex / verifier=gemini-cli+gemini-3-1-pro / rest=ambient | claude + codex + gemini, 3 auths | **Use case — cross-provider demo**: targets the Bagelcode mail's "Claude Code, Codex, Gemini CLI 등 동시 사용". matrix C2 cross-assemble (CP-WBFT / MAR / Lanham 0.32→0.89). |
-| **`bagelcode-video-research`** | researcher=gemini-cli+gemini-3-1-pro / rest=ambient | claude + gemini, 2 auths | **Use case — video evidence path**: gameplay clip → mechanic extraction. researcher only, single-provider for the rest. |
+| **`bagelcode-cross-3way`** | builder=codex+gpt-5.5-codex / verifier=gemini-cli+gemini-3.1-pro-preview / rest=ambient | claude + codex + gemini, 3 auths | **Use case — cross-provider demo**: targets the Bagelcode mail's "Claude Code, Codex, Gemini CLI 등 동시 사용". matrix C2 cross-assemble (CP-WBFT / MAR / Lanham 0.32→0.89). |
+| **`bagelcode-video-research`** | researcher=gemini-cli+gemini-3.1-pro-preview / rest=ambient | claude + gemini, 2 auths | **Use case — video evidence path**: gameplay clip → mechanic extraction. researcher only, single-provider for the rest. |
 | **`mock`** | All actors = mock adapter, deterministic | 0 | **Use case — CI / evaluator env**: works without keys, replay-deterministic |
 
 → Detailed preset format: `.crumb/presets/*.toml`. **The user picks**. Crumb does not guess or force.
@@ -279,13 +279,13 @@ Applies before the session starts / from the next session onward. Pick whichever
 
 | Surface | Invocation | Use case |
 |---|---|---|
-| **MCP `crumb_model`** ★ | "verifier 모델을 gemini-3-1-pro 로", "set builder model to gpt-4o-mini", "effort 다 high 로", "codex 비활성화", "어떤 모델 쓰고 있어?" (read-only) | One NL line from any host (Claude Code / Codex / Gemini) |
+| **MCP `crumb_model`** ★ | "verifier 모델을 gemini-3.1-pro-preview 로", "set builder model to gpt-4o-mini", "effort 다 high 로", "codex 비활성화", "어떤 모델 쓰고 있어?" (read-only) | One NL line from any host (Claude Code / Codex / Gemini) |
 | CLI `crumb model` | `npx tsx src/index.ts model` (interactive blessed TUI) / `--show` (read-only) / `--apply "<NL>"` | Direct from terminal, scripts |
 | Direct edit | `.crumb/config.toml` (TOML, gitignored) | When git-history tracking is needed in production env |
 
 **Value format** (resolve order: config.toml → preset.actors → preset.[defaults] → ambient → fallback):
 - `harness ∈ {claude-code, codex, gemini-cli, anthropic-sdk, openai-sdk, google-sdk, mock}` (legacy `gemini-sdk` still parses for replay-compat but rebinds to gemini-cli at runtime)
-- `model` — canonical form from `MODEL_CATALOG` (per-provider, top-down high→low). Gemini IDs accept both dot and dash forms (`gemini-3.1-pro` ↔ `gemini-3-1-pro`).
+- `model` — canonical form from `MODEL_CATALOG` (per-provider, top-down high→low). Gemini IDs accept both dot and dash forms (`gemini-3.1-pro` ↔ `gemini-3.1-pro-preview`).
 - `effort ∈ {low, med, high}` — maps to Anthropic `budget_tokens` (8K/24K/64K) / OpenAI `reasoning.effort` / Gemini `thinking_budget`.
 - `providers.<id>.enabled` (boolean) — when a provider is disabled, the dispatcher falls back to `claude-local` and emits `kind=note` to surface the substitution.
 
@@ -317,7 +317,7 @@ Applies immediately during the running session (`reducer → progress_ledger.ada
 
 | Situation | Nearest command |
 |---|---|
-| Pre-session, change verifier model only (permanent) | `crumb_model "verifier 모델을 gemini-3-1-pro 로"` |
+| Pre-session, change verifier model only (permanent) | `crumb_model "verifier 모델을 gemini-3.1-pro-preview 로"` |
 | Pre-session, set every actor effort at once | `crumb_model "effort 다 high 로"` |
 | Pre-session, disable codex temporarily | `crumb_model "codex 비활성화"` |
 | Pre-session, swap entire preset | `crumb run --preset <name>` |

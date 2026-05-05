@@ -11,13 +11,15 @@ describe('probeAdapters', () => {
     expect(mock!.authenticated).toBe(true);
   });
 
-  // PR-DropGeminiSdk: gemini-sdk dropped from the catalogue. The runtime
-  // adapter and its registration were removed; legacy presets that still
-  // reference harness="gemini-sdk" rebind to gemini-local at dispatch time.
-  it('returns the full adapter catalogue (4 entries)', async () => {
+  // PR-VideoFlow-Round2 (2026-05-05): gemini-sdk re-introduced for video
+  // Part construction. gemini-cli has no video pipeline (Issue #1691
+  // unimplemented; urlContext excludes YouTube), so the SDK is the only
+  // path that produces grounded D5 video evidence. Catalogue is now 5
+  // (claude-local / codex-local / gemini-cli-local / gemini-sdk / mock).
+  it('returns the full adapter catalogue (5 entries)', async () => {
     const adapters = await probeAdapters();
     const ids = adapters.map((a) => a.id).sort();
-    expect(ids).toEqual(['claude-local', 'codex-local', 'gemini-cli-local', 'mock']);
+    expect(ids).toEqual(['claude-local', 'codex-local', 'gemini-cli-local', 'gemini-sdk', 'mock']);
   });
 
   it('emits install_hint + (where applicable) auth_hint per adapter', async () => {
@@ -85,5 +87,52 @@ describe('probeAdapters — gemini-cli dual auth', () => {
     if (!gemini || !gemini.installed) return;
     expect(gemini.authenticated).toBe(true);
     expect(gemini.plan).toBe('apikey');
+  });
+});
+
+// PR-VideoFlow-Round2 — gemini-sdk SDK adapter (env-keyed, no binary).
+// Mirrors gemini-cli's dual GOOGLE_API_KEY / GEMINI_API_KEY resolution; the
+// adapter is the only honest video Part construction path so the doctor
+// surfaces it explicitly (was 4 entries pre-Round2, 5 now).
+describe('probeAdapters — gemini-sdk video Part adapter', () => {
+  const savedKey = process.env.GEMINI_API_KEY;
+  const savedGoogle = process.env.GOOGLE_API_KEY;
+
+  beforeEach(() => {
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GOOGLE_API_KEY;
+  });
+  afterEach(() => {
+    if (savedKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = savedKey;
+    if (savedGoogle === undefined) delete process.env.GOOGLE_API_KEY;
+    else process.env.GOOGLE_API_KEY = savedGoogle;
+  });
+
+  it('authenticated=false when neither GEMINI_API_KEY nor GOOGLE_API_KEY is set', async () => {
+    const adapters = await probeAdapters();
+    const sdk = adapters.find((a) => a.id === 'gemini-sdk');
+    expect(sdk).toBeDefined();
+    expect(sdk!.installed).toBe(false);
+    expect(sdk!.authenticated).toBe(false);
+  });
+
+  it('authenticated=true via GEMINI_API_KEY env, plan=apikey, auth_source=env', async () => {
+    process.env.GEMINI_API_KEY = 'test-key-sdk';
+    const adapters = await probeAdapters();
+    const sdk = adapters.find((a) => a.id === 'gemini-sdk');
+    expect(sdk!.installed).toBe(true);
+    expect(sdk!.authenticated).toBe(true);
+    expect(sdk!.plan).toBe('apikey');
+    expect(sdk!.auth_source).toBe('env');
+  });
+
+  it('GOOGLE_API_KEY env is also accepted as fallback', async () => {
+    process.env.GOOGLE_API_KEY = 'test-google-sdk';
+    const adapters = await probeAdapters();
+    const sdk = adapters.find((a) => a.id === 'gemini-sdk');
+    expect(sdk!.installed).toBe(true);
+    expect(sdk!.authenticated).toBe(true);
+    expect(sdk!.plan).toBe('apikey');
   });
 });

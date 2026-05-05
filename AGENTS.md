@@ -104,8 +104,8 @@ Each entry imports / references this AGENTS.md and the matching `agents/*.md` sa
 | Preset | Binding | Use case |
 |---|---|---|
 | **(no preset)** ambient | Every actor follows the entry host | Simplest path — whatever you have authenticated. Use this for "single host" environments (e.g. Claude Max only). |
-| **`bagelcode-cross-3way`** | builder=codex+gpt-5.5-codex / verifier=gemini-cli+gemini-3-1-pro / rest=ambient | 3-provider cross-assemble (Bagelcode mail's "Claude Code, Codex, Gemini CLI 등 동시 사용" — *use Claude Code, Codex, Gemini CLI etc. simultaneously*) |
-| **`bagelcode-video-research`** | researcher=gemini-cli+gemini-3-1-pro / rest=ambient | video evidence is the dominant input (gameplay clips → mechanic extraction); 1-provider + Gemini path for video-only |
+| **`bagelcode-cross-3way`** | builder=codex+gpt-5.5-codex / verifier=gemini-cli+gemini-3.1-pro-preview / rest=ambient | 3-provider cross-assemble (Bagelcode mail's "Claude Code, Codex, Gemini CLI 등 동시 사용" — *use Claude Code, Codex, Gemini CLI etc. simultaneously*) |
+| **`bagelcode-video-research`** | researcher=gemini-cli+gemini-3.1-pro-preview / rest=ambient | video evidence is the dominant input (gameplay clips → mechanic extraction); 1-provider + Gemini path for video-only |
 | **`mock`** | All actors = mock adapter, deterministic | CI / no auth / deterministic demo |
 
 Preset files live at `.crumb/presets/*.toml`. Run `crumb doctor` to see which presets your environment can actually run. **Cross-provider is not a separate flag — it is one preset's use-case label.**

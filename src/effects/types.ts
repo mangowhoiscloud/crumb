@@ -42,6 +42,17 @@ export interface SpawnEffect {
    * uses the stamp to fold actor responses under their originating user input.
    */
   consumed_intervene_ids?: string[];
+  /**
+   * PR-VideoFlow — list of video references (YouTube URLs / local file paths
+   * under sessions/<id>/inbox/) the researcher actor should process. Reducer
+   * populates this from `state.goal_video_refs` when spawning researcher and
+   * `state.goal_has_video_refs` is true. Dispatcher forwards into
+   * `SpawnRequest.videoRefs`; adapters (gemini-local + claude-local + codex-
+   * local) inline the URLs into the prompt body so the LLM has explicit
+   * access without depending on tool-use to read transcript.jsonl. Empty /
+   * undefined for non-video runs (text-only research path).
+   */
+  video_refs?: string[];
 }
 
 export interface AppendEffect {

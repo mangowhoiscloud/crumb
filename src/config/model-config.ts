@@ -15,7 +15,7 @@
  * High-end defaults (Anthropic 2026-04 / OpenAI 2026-04 / Google Cloud Next 2026):
  *   - Anthropic: claude-opus-4-7 (premium) > claude-sonnet-4-6 (workhorse) > claude-haiku-4-5
  *   - OpenAI:    gpt-5.5-codex (code-tuned) ≈ gpt-5.5 > gpt-4o
- *   - Google:    gemini-3-1-pro (premium, multimodal) > gemini-3-pro > gemini-2.5-pro > gemini-2.5-flash
+ *   - Google:    gemini-3.1-pro-preview (premium, multimodal) > gemini-3-pro > gemini-2.5-pro > gemini-2.5-flash
  *
  * Effort levels (3 levels, mapped to provider-specific values at adapter spawn):
  *   - low  : OpenAI reasoning.effort=low,  Anthropic thinking_budget=8000,  Gemini thinking_budget=8000
@@ -60,7 +60,7 @@ export const MODEL_CATALOG: Record<Provider, string[]> = {
   anthropic: ['claude-opus-4-7', 'claude-sonnet-4-6', 'claude-haiku-4-5'],
   openai: ['gpt-5.5-codex', 'gpt-5.5', 'gpt-4o', 'gpt-4o-mini'],
   google: [
-    'gemini-3-1-pro',
+    'gemini-3.1-pro-preview',
     'gemini-3-pro',
     'gemini-2.5-pro',
     'gemini-2.5-flash',

@@ -275,8 +275,8 @@ actor 별 `(harness × provider × model)` 결정은 **사용자가** 선택. Cr
 | Preset | Binding | 사용 사례 |
 |---|---|---|
 | **(no preset)** ambient | 모든 actor 가 entry host 따라감 (e.g. claude-code + claude-opus-4-7) | 가장 단순 — 인증된 환경 그대로. Claude Max 만 가진 환경도 여기 해당. |
-| **`bagelcode-cross-3way`** | builder=codex+gpt-5.5-codex / verifier=gemini-cli+gemini-3-1-pro / 나머지 ambient | 3-provider cross-assemble — Claude Code / Codex / Gemini CLI 동시 사용 시나리오 |
-| **`bagelcode-video-research`** | researcher=gemini-cli+gemini-3-1-pro / 나머지 ambient | gameplay 비디오가 핵심 input — researcher 만 Gemini 로 명시 binding, 나머지는 entry host |
+| **`bagelcode-cross-3way`** | builder=codex+gpt-5.5-codex / verifier=gemini-cli+gemini-3.1-pro-preview / 나머지 ambient | 3-provider cross-assemble — Claude Code / Codex / Gemini CLI 동시 사용 시나리오 |
+| **`bagelcode-video-research`** | researcher=gemini-cli+gemini-3.1-pro-preview / 나머지 ambient | gameplay 비디오가 핵심 input — researcher 만 Gemini 로 명시 binding, 나머지는 entry host |
 | **`mock`** | 모든 actor = mock adapter | CI / 인증 없음 / 결정론 데모 |
 
 Preset 파일: `.crumb/presets/*.toml`. **Cross-provider 는 별도 flag 가 아닌 preset 의 한 사용 사례**.

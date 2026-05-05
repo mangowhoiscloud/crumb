@@ -266,12 +266,32 @@ export function ServiceMap(_props: IDockviewPanelProps) {
   const stream = useTranscriptStream(500);
   const [now, setNow] = useState(() => Date.now());
 
+  // PR-VideoFlow-Round2 — same fix as Waterfall: freeze wall-clock when
+  // the session terminates so service-map edge weights / actor health
+  // don't keep advancing past `done` / `session.end`. Anchor on the
+  // earlier of the two terminal events (dispatcher emits both — see
+  // src/dispatcher/live.ts case 'done').
+  const sessionEndTs = useMemo<number | null>(() => {
+    for (const e of stream.events) {
+      if (e.kind === 'done' || e.kind === 'session.end') {
+        const t = Date.parse(e.ts);
+        if (Number.isFinite(t)) return t;
+      }
+    }
+    return null;
+  }, [stream.events]);
+
   useEffect(() => {
+    if (sessionEndTs !== null) return;
     const id = setInterval(() => setNow(Date.now()), 5000);
     return () => clearInterval(id);
-  }, []);
+  }, [sessionEndTs]);
 
-  const spans = useMemo(() => deriveSpans(stream.events, now), [stream.events, now]);
+  const effectiveNow = sessionEndTs ?? now;
+  const spans = useMemo(
+    () => deriveSpans(stream.events, effectiveNow),
+    [stream.events, effectiveNow],
+  );
   const edges = useMemo<EdgeStats[]>(
     () => aggregateEdges(spans).sort((a, b) => b.count - a.count),
     [spans],

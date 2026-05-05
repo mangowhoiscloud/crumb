@@ -121,18 +121,19 @@ const ACTOR_TO_SANDWICH: Partial<Record<Actor, string>> = {
 };
 
 /**
- * Harness → adapter id mapping for preset bindings. The 'gemini-sdk' value
- * is kept on the Harness type for replay-compat (old transcripts have
- * metadata.harness='gemini-sdk' from v0.3.0 sessions) and now silently
- * rebinds to the gemini-local adapter — the gemini-sdk adapter and its
- * runtime registration were removed in PR-DropGeminiSdk. Researcher's
- * video path runs through gemini-cli's native YouTube URL ingestion now.
+ * Harness → adapter id mapping for preset bindings. PR-VideoFlow-Round2
+ * (2026-05-05) re-introduced the gemini-sdk adapter scoped to YouTube video
+ * Part construction — gemini-cli has no video pipeline (issue #1691
+ * unimplemented; urlContext excludes YouTube), so the SDK is the only path
+ * that produces grounded D5 evidence. Non-video researcher and verifier still
+ * route through gemini-cli (gemini-local) — the SDK adapter is purpose-built
+ * for video Part construction only, not general-purpose.
  */
 const HARNESS_TO_ADAPTER: Record<Harness, string> = {
   'claude-code': 'claude-local',
   codex: 'codex-local',
   'gemini-cli': 'gemini-local',
-  'gemini-sdk': 'gemini-local',
+  'gemini-sdk': 'gemini-sdk',
   'anthropic-sdk': 'claude-local',
   'openai-sdk': 'codex-local',
   'google-sdk': 'gemini-local',
@@ -170,7 +171,9 @@ function inferBindingFromAdapter(
     case 'codex-local':
       return { harness: 'codex', provider: 'openai', model: 'gpt-5.5-codex' };
     case 'gemini-local':
-      return { harness: 'gemini-cli', provider: 'google', model: 'gemini-3-1-pro' };
+      return { harness: 'gemini-cli', provider: 'google', model: 'gemini-3.1-pro-preview' };
+    case 'gemini-sdk':
+      return { harness: 'gemini-sdk', provider: 'google', model: 'gemini-3.1-pro-preview' };
     case 'mock':
       return { harness: 'mock', provider: 'none', model: 'fixture-v1' };
     default:
@@ -501,6 +504,14 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
           // tagged with metadata.consumed_intervene_ids for inbox grouping.
           ...(effect.consumed_intervene_ids && effect.consumed_intervene_ids.length > 0
             ? { consumedIntervenIds: effect.consumed_intervene_ids }
+            : {}),
+          // PR-VideoFlow — researcher spawn carries the goal's video URL list
+          // when present. Adapters inline the URLs into the prompt body so
+          // the LLM has explicit access without depending on tool-use to
+          // read transcript.jsonl. Reducer sets effect.video_refs only on
+          // researcher spawns where state.goal_has_video_refs is true.
+          ...(effect.video_refs && effect.video_refs.length > 0
+            ? { videoRefs: effect.video_refs }
             : {}),
           signal: timers.controller.signal,
           onStdoutActivity: timers.onStdoutActivity,

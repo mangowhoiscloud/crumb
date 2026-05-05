@@ -60,17 +60,17 @@ describe('applyNlInstruction — effort', () => {
 });
 
 describe('applyNlInstruction — per-actor model', () => {
-  it('"verifier 모델을 gemini-3-1-pro 로" sets verifier model (dash form)', () => {
-    applyNlInstruction(tmp, 'verifier 모델을 gemini-3-1-pro 로');
+  it('"verifier 모델을 gemini-3.1-pro-preview 로" sets verifier model (dash form)', () => {
+    applyNlInstruction(tmp, 'verifier 모델을 gemini-3.1-pro-preview 로');
     const c = loadConfig(tmp);
-    expect(c.actors.verifier?.model).toBe('gemini-3-1-pro');
+    expect(c.actors.verifier?.model).toBe('gemini-3.1-pro-preview');
     expect(c.actors.verifier?.harness).toBe('gemini-cli');
   });
 
   it('"verifier 모델을 gemini-3.1-pro 로" sets verifier (dot form aliased to dash)', () => {
     applyNlInstruction(tmp, 'verifier 모델을 gemini-3.1-pro 로');
     const c = loadConfig(tmp);
-    expect(c.actors.verifier?.model).toBe('gemini-3-1-pro');
+    expect(c.actors.verifier?.model).toBe('gemini-3.1-pro-preview');
     expect(c.actors.verifier?.harness).toBe('gemini-cli');
   });
 

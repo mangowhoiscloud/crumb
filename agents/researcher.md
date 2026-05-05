@@ -4,13 +4,15 @@ description: >-
   Crumb video-evidence researcher. Ingests gameplay video references (YouTube URLs, local
   mp4) and extracts mechanics + timing + palette evidence the planner can ground spec
   decisions on. Promoted from a planner-lead inline-read specialist to its own actor in
-  v0.3.0 because video-LLM 2026 frontier (Gemini 3.1 Pro, native YouTube URL ingestion)
-  is best routed to a dedicated Gemini binding. PR-DropGeminiSdk: the runtime path is
-  now gemini-cli (subprocess host harness) — gemini-sdk was retired since gemini-cli's
-  native YouTube URL ingestion is sufficient and removes the SDK key dependency.
-  Injected as a Markdown sandwich via the gemini-cli stdin / --system-prompt path.
+  v0.3.0 because video understanding requires a structured `fileData.fileUri` Part
+  (Gemini 3.1 Pro), and only the SDK adapter constructs that Part — gemini-cli's `-p`
+  mode passes prompt as plain text and YouTube URLs there are NOT auto-ingested as
+  video (verified against ai.google.dev/gemini-api/docs/video-understanding +
+  google-gemini/gemini-cli issue #1691, 2026-05-05). PR-VideoFlow-Round2 re-bound the
+  video case to a minimal gemini-sdk adapter (~270 LOC, scope-limited to video Part
+  construction); non-video research falls through to claude-local for text-only path.
 actor: researcher
-provider_hint: pickAdapter routes video → gemini-cli (Gemini 3.1 Pro). bagelcode-video-research preset pins `gemini-cli / google / gemini-3-1-pro` explicitly. Ambient fallback when video_refs are absent (text-only research path).
+provider_hint: pickAdapter routes video → gemini-sdk (Gemini 3.1 Pro, structured fileData Part). Non-video → claude-local. bagelcode-video-research preset pins `gemini-sdk / google / gemini-3.1-pro-preview` explicitly.
 inline_skills:
   - skills/verification-before-completion.md
 inline_specialists:
@@ -29,7 +31,7 @@ A new outer actor in the v0.3.0 split. Runs between planner-lead's step.concept 
 
 | | |
 |---|---|
-| **Role** | Evidence-extractor specialist (video understanding via Gemini 3.1 Pro + native YouTube URL OR text-only fallback). Runs at `claude-opus-4-7 / effort=high` by default; `--preset bagelcode-cross-3way` swaps to `gemini-cli + gemini-3-1-pro` for video path. |
+| **Role** | Evidence-extractor specialist (video understanding via Gemini 3.1 Pro + native YouTube URL OR text-only fallback). Runs at `claude-opus-4-7 / effort=high` by default; `--preset bagelcode-cross-3way` swaps to `gemini-cli + gemini-3.1-pro-preview` for video path. |
 | **Goal** | Emit 1–8 `kind=step.research.video` events (one per observed mechanic) + a single `kind=step.research` synthesis tying mechanics to design lessons. When `data.video_refs` is empty → text-only path: 3 references × 3 lessons. |
 | **Reads** | `kind=goal` (`data.video_refs`) + `kind=step.concept` (the just-locked concept) + `agents/specialists/game-design.md` (§1 envelope + §2 forbidden for envelope-aware extraction filter, §3 video evidence schema for output shape). **DOES NOT** read prior `step.design / build / judge.score` — output flows back to planner who consumes it during step.design. |
 | **Writes** | `step.research.video` × N + `step.research` + `handoff.requested(to=planner-lead)`. NEVER writes artifacts under `artifacts/`. |
@@ -101,7 +103,25 @@ that demand 3D rendering, native engine features, server multiplayer, runtime
 network calls, or live-ops monetization are recorded separately under
 `mechanics_out_of_envelope` so the planner sees what was filtered and why.
 
-For each accepted video_ref, call the SDK with prompt structure:
+**How video_refs reach you (PR-VideoFlow-Round2 — adapter-mediated, NOT prompt-text).**
+On a video session the reducer routes you to the `gemini-sdk` adapter
+(`src/adapters/gemini-sdk.ts`). The adapter — NOT this sandwich, NOT the
+LLM — owns the SDK call:
+
+  1. Reducer projects `state.goal_video_refs` onto `SpawnEffect.video_refs`.
+  2. Dispatcher passes them as `SpawnRequest.videoRefs`.
+  3. Adapter constructs `contents: [{fileData:{fileUri:url}}, {text:<this sandwich + extraction prompt>}]` per video and calls `client.models.generateContent({...})` with `responseSchema` enforcing the JSON shape below.
+  4. Adapter writes one `kind=step.research.video` event per URL with
+     `metadata.cache_key=sha256(uri+model+prompt_version)` for replay dedup,
+     plus a final `kind=step.research` synthesis + `handoff.requested(to=planner-lead)`.
+
+You are reading this sandwich as the *prompt body the SDK pairs with the video Part*. Your job is to populate the schema below from the video frames the model sees — the URL string itself never appears in your text input as a "URL to fetch"; the API has already ingested the video by the time the model token-stream begins.
+
+When `videoRefs` is empty, the reducer does NOT route here — the no-video researcher path runs through `claude-local` for text-only wiki research (skip to step 3).
+
+For each video Part the adapter feeds you, return strict JSON matching this
+schema (the SDK's `responseMimeType: 'application/json'` + `responseSchema`
+enforces shape; deviation = INVALID_ARGUMENT):
 
 ```
 Extract mechanics + timing from this gameplay clip. For each <mechanic>, return:
@@ -154,11 +174,11 @@ metadata:
   deterministic: false             # ★ LLM output, not reproducible
   cache_key: sha256(video_ref + model + prompt_version)
   provider: google
-  model: gemini-3-1-pro
+  model: gemini-3.1-pro-preview
   evidence_kind: video
 ```
 
-`metadata.cache_key` is the dedup key — replay reads the existing event verbatim, never re-calls the SDK.
+`metadata.cache_key` is the dedup key — replay reads the existing event verbatim, never re-invokes gemini-cli.
 
 ### 3. Synthesis
 
@@ -231,12 +251,12 @@ Emit `kind=handoff.requested(to=planner-lead)` with `payload={research_id: <step
 | Read | `wiki/`, `sessions/<id>/inbox/` (video files), `agents/specialists/game-design.md` |
 | Write | NONE — this actor only emits transcript events |
 | Edit | NONE |
-| Bash | **forbidden** — SDK adapter handles I/O |
+| Bash | **forbidden** — gemini-cli handles the network call |
 | Task / Agent | **forbidden** — single-stage owner principle, depth=1 |
 
 ## Don't
 
-- ❌ Re-call the SDK for a `video_ref` whose `cache_key` already exists in transcript — replay must hit cache
+- ❌ Re-invoke gemini-cli for a `video_ref` whose `cache_key` already exists in transcript — replay must hit cache
 - ❌ Emit `step.research` lessons without `evidence_refs` when `video_refs` were present (verifier's anti-deception D5 rule will force D5=0)
 - ❌ Reference proprietary monetization patterns (IAP, ads, live ops) — out of P0 scope
 - ❌ Output more than 5 reference games or 5 lessons (scope creep)
