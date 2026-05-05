@@ -1,0 +1,69 @@
+# Crumb v0.5 ratchet schedule (P2-7 from PR #222 post-mortem).
+#
+# Declarative manifest of scheduled ratchet events. The
+# .github/workflows/ratchet-scheduler.yml workflow reads this daily and
+# auto-opens a PR when today's UTC date matches an entry. Maintainer
+# reviews + merges the auto-PR; nothing flips silently.
+#
+# Why: PR-RuntimeSmoke (Rules 11/12) + PR-Zod (data-schema firewall) both
+# ship in soft-fail / informational mode by default. The CHANGELOG
+# operational plan calls for Day 8 (CI strict) + Day 14 (prod strict)
+# ratchets after false-positive calibration. Without automation, the
+# operator forgets and the ratchet stalls.
+#
+# Format:
+#   [[event]]
+#   id = "<unique slug>"
+#   target_date = "YYYY-MM-DD"   # UTC; workflow compares against today UTC
+#   action = "<action key>"      # enum, see ratchet-fire.mjs
+#   notice = "<short reminder>"  # rendered into the auto-PR body
+#
+# Action key contract (handled by scripts/ratchet-fire.mjs):
+#   enable-data-strict-ci      — set CRUMB_DATA_STRICT=1 env in
+#                                .github/workflows/ci.yml test job
+#   enable-runtime-strict-ci   — set CRUMB_QA_RUNTIME_STRICT=1 env in
+#                                .github/workflows/ci.yml test job
+#   enable-data-strict-default — patch scripts/setup.mjs banner to
+#                                surface the env var as the default for
+#                                fresh installs (informational only —
+#                                we never set env vars in the user's
+#                                shell without consent)
+#
+# Pinned 2026-05-05 immediately after PR #222 lands (post-mortem).
+
+[[event]]
+id = "pr-zod-runtime-day8-ci-strict"
+target_date = "2026-05-13"
+action = "enable-data-strict-ci"
+notice = """
+Day 8 of PR-Zod / PR-RuntimeSmoke ratchet. Per CHANGELOG operational
+plan, CI test matrix flips to CRUMB_DATA_STRICT=1 today. Audit kind=audit
+log entries from the last 7 days for false-positive findings before
+merging this auto-PR — if any legitimate emit is being rejected, fix the
+schema first.
+"""
+
+[[event]]
+id = "pr-runtimesmoke-day8-ci-strict"
+target_date = "2026-05-13"
+action = "enable-runtime-strict-ci"
+notice = """
+Day 8 ratchet companion. CI test matrix also flips to
+CRUMB_QA_RUNTIME_STRICT=1 today. Audit recent runtime_progress=stalled
++ runtime_resource_delta.leakSuspected=true findings; expected baseline
+is < 5% false-positive on curated game suite (capybara / cat-puzzle /
+match-3 fixtures). If higher, tighten thresholds in
+src/effects/qa-check-playwright.ts before merging.
+"""
+
+[[event]]
+id = "pr-zod-runtime-day14-prod-strict"
+target_date = "2026-05-19"
+action = "enable-data-strict-default"
+notice = """
+Day 14 ratchet — prod default. scripts/setup.mjs banner now recommends
+CRUMB_DATA_STRICT=1 + CRUMB_QA_RUNTIME_STRICT=1 for production sessions.
+Per Crumb invariant #11 (`provider × harness × model` is user-controlled),
+we still never set env vars in the user's shell without consent — this
+flip just makes the recommendation visible at install time.
+"""
