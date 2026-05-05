@@ -83,7 +83,243 @@ tags: [crumb, studio, observability, bottleneck, cold-start, sse, transcript-tai
 
 Total estimated cost: 2-3 hours implementation + verify gate. Each fix has an obvious unit test (mock a 5K-event transcript, assert response size / time).
 
-## 5. Frontier alignment
+## 5. O(n) evidence — exact code + operation count
+
+The "O(n) on every poll" claim isn't hand-wavy — each red node in the diagram corresponds to a specific JS array operation walking the entire `history[]`. Cited line + operation:
+
+### 5.1 `bootstrap.ts:51` — `classifySessionState()`
+
+```ts
+const doneEvent = history.find((e) => e.kind === 'done');
+```
+
+`Array.prototype.find` is O(n) worst-case (no early exit when `done` event is the **last** entry, which is exactly when we care). Called from:
+
+- `serveSessions()` (`server.ts:323` via `classifiedSnapshot()`) — every `/api/sessions` HTTP request
+- `serveHealth()` (`server.ts:451`) — every `/api/health` request
+- `bootstrap.ts:87` — duplicate site for the `mtime` classifier path
+
+A 5K-event session: 5000 array accesses + kind-string comparisons per call. Multiply by N sessions × poll cadence (Studio's default react-query staleTime is 30s) = **N × 5000 ops every 30s** even with no UI activity.
+
+### 5.2 `server.ts:327-334` — sessions list goal/preset extraction
+
+```ts
+for (const m of history) {
+  if (m.kind === 'goal' && !goal) goal = m.body ?? null;
+  if (m.kind === 'session.start' && !preset) {
+    const data = (m.data ?? {}) as Record<string, unknown>;
+    if (typeof data.preset === 'string') preset = data.preset;
+  }
+}
+```
+
+Same problem with no early-exit. `goal` is event #2, `session.start` is event #1 in every session — but the loop walks all 5000 events anyway. **5000 ops to read 2 fields.**
+
+### 5.3 `metrics.ts:89` — `computeMetrics()`
+
+```ts
+for (const m of transcript) {
+  /* tokens, latency, audit, verdict aggregation */
+}
+```
+
+The reduction is _correctly_ O(n) because every event contributes to totals. But it's recomputed from scratch on every `/api/sessions` request — never cached. **5000 events × 10 sessions × 1 request = 50K ops.**
+
+### 5.4 `watcher.ts:188` — history accumulation
+
+```ts
+s.history.push(...messages);
+```
+
+`push(...spread)` itself is amortized O(k) where k = batch size. Not the bottleneck. The problem is the **array never shrinks**: a session running for 4 hours emits 50K events; `s.history.length === 50000` for the entire process lifetime, and B2/B3 ship that array on every API call.
+
+### 5.5 `server.ts:818` — SSE backfill loop
+
+```ts
+const slice = match.history;
+for (const msg of slice) {
+  write({ type: 'append', session_id: match.session_id, msg });
+}
+```
+
+For each message: JSON-stringify (~5KB) + write to SSE socket. Network egress is **kn bytes** for n events × k bytes each. Not just CPU — this is also wire latency on a 5MB/s link = 5s just to push the bytes.
+
+## 6. Additional optimizations beyond B1-B5
+
+### 6.1 Memoize `computeMetrics` per session
+
+Every `/api/sessions` request recomputes metrics from the full history array, even if no new events arrived since last call. Cache:
+
+```ts
+interface CachedMetrics {
+  metrics: SessionMetrics;
+  lastEventId: string; // ULID of last event when computed
+}
+const metricsCache = new Map<string, CachedMetrics>();
+
+function memoizedComputeMetrics(sessionId: string, history: StudioMessage[]): SessionMetrics {
+  const cached = metricsCache.get(sessionId);
+  const lastId = history[history.length - 1]?.id ?? '';
+  if (cached && cached.lastEventId === lastId) return cached.metrics;
+  const metrics = computeMetrics(history); // recompute
+  metricsCache.set(sessionId, { metrics, lastEventId: lastId });
+  return metrics;
+}
+```
+
+Cost: 4-5 LOC. Saves 50K ops per cold-start `/api/sessions` call.
+
+### 6.2 Incremental metrics — fold each new event
+
+Even better: don't recompute, _fold_ incrementally. Every time `JsonlTail.pull()` returns new messages, the watcher already has a chance to update accumulators in place:
+
+```ts
+interface SessionAccum {
+  metrics: SessionMetrics;  // running totals
+  goal: string | null;
+  preset: string | null;
+  done: boolean;
+  lastActivityAt: number;
+}
+
+private foldEvent(s: SessionAccum, m: StudioMessage): void {
+  s.metrics.tokens_in += m.metadata?.tokens_in ?? 0;
+  s.metrics.tokens_out += m.metadata?.tokens_out ?? 0;
+  if (m.kind === 'goal' && !s.goal) s.goal = m.body ?? null;
+  if (m.kind === 'session.start' && !s.preset) s.preset = (m.data as any)?.preset ?? null;
+  if (m.kind === 'done') s.done = true;
+  s.lastActivityAt = Date.parse(m.ts);
+}
+```
+
+Every `handleChange()` (`watcher.ts:165`) calls `foldEvent` for each new message. Cost per poll = O(Δ) = O(new lines). `/api/sessions` reads the cached accumulator directly — **O(1) per session** regardless of history length.
+
+This is the same pattern Crumb's reducer uses (pure fold from event → state); transplanting it to the watcher is the natural shape.
+
+### 6.3 ULID-indexed history (skip-list / sparse array)
+
+Even if we cap `s.history` at 5000 (B3), older events still need to be fetchable for "scroll up to load older". `JsonlTail.pull()` is byte-offset based — fetching a specific `from_id=<ULID>` requires either:
+
+- **Sequential scan** of the JSONL (O(file)) — unacceptable for 50K-line file
+- **Side-index file** mapping ULID → byte offset, written by Crumb's writer (one extra writeFile per N events, low cost)
+- **In-memory ULID→offset map** rebuilt on session-load (`Map<string, number>`, ~80 bytes/entry × 50K = 4MB — acceptable)
+
+Recommended: **lazy in-memory index**, populated from a single full-file scan on session-load (B5's byte-range approach won't work here — we need every line). The scan itself is cheap (50K parses ≈ 100ms on commodity hardware) and amortized over session lifetime.
+
+### 6.4 SSE retry / Last-Event-ID
+
+Currently `serveStream()` doesn't honor the SSE `Last-Event-ID` header that browsers automatically send on reconnect. A flaky network → full 25MB backfill replay. Adding:
+
+```ts
+const lastEventId = req.headers['last-event-id'];
+const slice = lastEventId
+  ? match.history.slice(match.history.findIndex((m) => m.id === lastEventId) + 1)
+  : match.history.slice(-INITIAL_BACKFILL); // last N
+```
+
+solves both reconnect waste AND the cold-start problem with one mechanism. Aligns with the SSE spec.
+
+### 6.5 Server-side projection — skip `tool.call` events for sidebar
+
+The `/api/sessions` use case (sidebar list) doesn't need `tool.call` events at all — those are >50% of the volume in 01KQV4CC (126/237). Server-side filter:
+
+```ts
+const PROJECTED_KINDS = new Set([
+  'goal',
+  'session.start',
+  'session.end',
+  'done',
+  'build',
+  'judge.score',
+  'verify.result',
+]);
+const projected = history.filter((m) => PROJECTED_KINDS.has(m.kind)); // ~10% of n
+```
+
+Half the bandwidth + half the parse cost on the client. Trade-off: any field not in the projection requires a separate fetch (`/api/sessions/:id`).
+
+## 7. Rolling window — design + interaction with disk fetch
+
+The "rolling window" mentioned across B1-B3 isn't just "cap the array at N"; it has to interact correctly with the client's existing window + the SSE reconnect path. Detail:
+
+### 7.1 Server-side accumulator shape
+
+```ts
+interface SessionAccum {
+  // Last N events kept in memory (default N=5000, matching client)
+  recent: StudioMessage[];
+  // Total event count — for "showing 5000 of 50000" UI
+  totalCount: number;
+  // First event id retained in `recent` — used as cursor for "fetch older"
+  recentFirstId: string | null;
+  // Folded summary fields (per §6.2)
+  metrics: SessionMetrics;
+  goal: string | null;
+  preset: string | null;
+  done: boolean;
+  lastActivityAt: number;
+  // ULID → byte offset, populated on session-load (per §6.3)
+  ulidIndex: Map<string, number>;
+  transcriptPath: string;
+}
+```
+
+`recent` is the only array that grows during normal operation. When `recent.length > 5000`, `recent.shift()` evicts the oldest event. `totalCount` keeps growing forever (cheap — single number).
+
+### 7.2 SSE backfill — connection time
+
+Client connects to `/api/stream?session=<id>` (optionally with `?from_id=<ULID>` or `Last-Event-ID` header):
+
+```ts
+function backfillCursor(s: SessionAccum, fromId: string | null): StudioMessage[] {
+  if (!fromId) return s.recent; // cold start: send recent window
+  // Find fromId in recent — if present, send everything after it
+  const idx = s.recent.findIndex((m) => m.id === fromId);
+  if (idx >= 0) return s.recent.slice(idx + 1);
+  // Not in recent — fetch older from disk + emit catch-up batch
+  return readFromDisk(s.transcriptPath, s.ulidIndex, fromId);
+}
+```
+
+Cold start (fromId=null) sends ~5000 events ≈ 25MB but **bounded** — even on a 50K-event session it never grows. Reconnect after 30s sends the delta only — **kilobytes**, not megabytes.
+
+### 7.3 Disk fetch path — "scroll up to load older"
+
+Client scroll reaches the top of its 5000-event window → calls `/api/sessions/:id/transcript?before_id=<ULID>&limit=500`:
+
+```ts
+function readBefore(s: SessionAccum, beforeId: string, limit: number): StudioMessage[] {
+  const offset = s.ulidIndex.get(beforeId);
+  if (offset === undefined) return [];
+  // Read backwards from the offset — JsonlTail already has random-read seek
+  // Cost: one seek + ~limit lines parsed = O(limit), independent of file size
+  return scanBackward(s.transcriptPath, offset, limit);
+}
+```
+
+The client's existing `activeWindowSize` (`useTranscriptStream.ts:55`) becomes a true sliding window: events scroll out the top into "purgatory" (not in client memory), and a scroll back up triggers the disk fetch.
+
+### 7.4 Eviction policy edge case — verifier rollback
+
+A verifier's `handoff.rollback` references events outside the recent window (D1 evidence cites a build event from an hour ago). The rollback's `parent_event_id` (PR #245) is a ULID that may have been evicted. Three options:
+
+1. **Pin referenced ids** — when reducer emits a spawn effect that references an old event id, mark it as "pinned" in the accumulator; never evict. Adds bookkeeping but keeps verifier evidence chain intact.
+2. **Disk fetch on demand** — if the client needs the parent event, it asks the server which falls back to `ulidIndex` → byte offset → readBackward.
+3. **Tier the window** — keep last 5000 events at full fidelity + last 50000 events at "header-only" (id + ts + kind + parent_event_id, no body / data) for backref resolution.
+
+Recommended: **option 2** (simpler) — the disk fetch path already exists for §7.3, so reuse it. Only pay the cost when a panel actually deref's an old event.
+
+### 7.5 Multi-session memory budget
+
+10 active sessions × 5000-event window × ~5KB/event = **250MB** server memory. With the current unbounded design, the same load over a few hours is unbounded — Studio crashes. With the window cap, it's bounded — Studio never grows past ~250MB regardless of session lifetime.
+
+For the same 10-session load with the §6.5 sidebar projection, sessions list view costs **~25MB** (1/10 the bandwidth). Detail panels load the full window only when the user opens them.
+
+### 7.6 Compatibility with existing client window
+
+`useTranscriptStream.ts:55` already does `slice(-activeWindowSize)`. The server-side window is invisible to the client — clients receive what they ask for via cursor. The only client change: instead of receiving a giant initial dump, the client receives the recent N + can paginate. The existing rolling-window logic on the client becomes the "render window" while the server-side window is the "memory residency window" — different concerns, both bounded.
+
+## 8. Frontier alignment
 
 - **Datadog APM trace ingest** caps initial fetch at 100 spans + lazy-load via cursor (`?next_cursor=<id>`). Crumb's transcript is the same shape — ULID is already a sortable cursor.
 - **Honeycomb event API** uses time-windowed pagination (`time_range` + `limit`) for similar reasons.
@@ -91,7 +327,7 @@ Total estimated cost: 2-3 hours implementation + verify gate. Each fix has an ob
 
 The current "all-history-on-connect" pattern is the same anti-pattern that cost Datadog's predecessors (Splunk, Loggly) cold-start latency in 2014–2016 — they all moved to cursor-based ingest by 2018. Crumb has the cursor (ULID) for free; just hasn't wired it.
 
-## 6. Linked pages
+## 9. Linked pages
 
 - `bagelcode-observability-gaps-2026-05-05.md` — sister metadata gap audit (closed §O1 / §O3 / §O5 / §O7 / §O8 by 2026-05-05 batch)
 - `bagelcode-session-deepdive-ritual-shipped-2026-05-05.md` — 2026-05-05 9-PR batch synthesis
