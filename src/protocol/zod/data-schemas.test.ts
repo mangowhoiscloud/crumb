@@ -102,12 +102,31 @@ describe('QaResultDataSchema', () => {
 });
 
 describe('HandoffRequestedDataSchema', () => {
-  it('rejects retired actor names — the schema is the firewall', () => {
-    const fail = HandoffRequestedDataSchema.safeParse({ to: 'engineering-lead' });
-    expect(fail.success).toBe(false);
+  // PR-LeakAudit P4 — `to` lives on the ENVELOPE, not in `data`. Pre-fix the
+  // schema required `data.to`; that contradicted the canonical emit form
+  // (`{kind:"handoff.requested", to:"builder", data:{...}}`) and produced
+  // 3+ false-positive audit entries per session (01KQV4CC). Validation of
+  // `to` is now ajv envelope's job; this schema validates the descriptive
+  // metadata under `data` (next_expected / payload / summary).
+  it('accepts an empty data block (the canonical case — `to` lives on envelope)', () => {
+    expect(HandoffRequestedDataSchema.safeParse({}).success).toBe(true);
+  });
 
-    const ok = HandoffRequestedDataSchema.safeParse({ to: 'builder' });
-    expect(ok.success).toBe(true);
+  it('accepts descriptive payload fields', () => {
+    const r = HandoffRequestedDataSchema.safeParse({
+      next_expected: 'qa.result',
+      payload: { artifact_root: 'artifacts/game/' },
+      summary: 'spec sealed',
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it('passthrough preserves unknown fields (forward-compat)', () => {
+    const r = HandoffRequestedDataSchema.safeParse({
+      next_expected: 'qa.result',
+      future_field: 'whatever',
+    });
+    expect(r.success).toBe(true);
   });
 });
 

@@ -646,8 +646,25 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
     }
 
     case 'artifact.created': {
+      // PR-LeakAudit P1 — accept BOTH the envelope array form AND the data-
+      // payload single form. Pre-fix, the reducer only read `event.artifacts`
+      // (the envelope `[{path, sha256, role}]` array). When the builder
+      // emitted via `data: { path, sha256 }` (matching ArtifactCreatedDataSchema
+      // in src/protocol/zod/data-schemas.ts), the artifacts list stayed empty
+      // → pickEntry() in case 'build' returned undefined → qa.result FAIL
+      // `artifact_missing`. 01KQV4CC capybara session is the regression case.
+      // Three-way drift between sandwich emit example, Zod schema, and reducer
+      // is now closed: any of the three forms ingests cleanly.
       for (const a of event.artifacts ?? []) {
         next.task_ledger.artifacts.push({ path: a.path, sha256: a.sha256 });
+      }
+      const dataPath = (event.data as Record<string, unknown> | undefined)?.path;
+      const dataSha = (event.data as Record<string, unknown> | undefined)?.sha256;
+      if (typeof dataPath === 'string' && dataPath.length > 0) {
+        next.task_ledger.artifacts.push({
+          path: dataPath,
+          sha256: typeof dataSha === 'string' ? dataSha : '',
+        });
       }
       break;
     }

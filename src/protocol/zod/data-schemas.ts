@@ -293,25 +293,27 @@ export function validateScores(scores: unknown): { ok: true } | { ok: false; fin
 /**
  * `kind=handoff.requested` data payload.
  *
- * Bindings:
- *   - `to` MUST name a valid actor (one of 8) — the schema firewall in
- *     reducer rejects `to=engineering-lead` (retired) / `to=builder-fallback`
- *     (retired in PR-Prune-2).
+ * **Important — `to` lives on the ENVELOPE, NOT in `data`** (per
+ * `protocol/schemas/message.schema.json` Message.to field). The canonical
+ * actor emit form is:
  *
- * see: agents/_event-protocol.md, agents/coordinator.md
+ *   {"kind":"handoff.requested", "to":"builder", "data":{...}}
+ *
+ * NOT:
+ *
+ *   {"kind":"handoff.requested", "data":{"to":"builder"}}
+ *
+ * PR-LeakAudit P4 — pre-fix this schema required `data.to`, which
+ * contradicted the envelope convention and produced 3+ false-positive
+ * audit entries per session (01KQV4CC). The data payload is now
+ * optional descriptive metadata only; envelope-level `to` validation
+ * lives in the ajv envelope check (architecture invariant #1).
+ *
+ * see: agents/_event-protocol.md, agents/coordinator.md,
+ *      protocol/schemas/message.schema.json
  */
 export const HandoffRequestedDataSchema = z
   .object({
-    to: z.enum([
-      'user',
-      'coordinator',
-      'planner-lead',
-      'researcher',
-      'builder',
-      'verifier',
-      'validator',
-      'system',
-    ]),
     next_expected: z.string().optional(),
     payload: z.record(z.unknown()).optional(),
     summary: z.string().optional(),

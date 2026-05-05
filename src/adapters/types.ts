@@ -124,6 +124,20 @@ export interface SpawnRequest {
    */
   judgeInputPath?: string;
   /**
+   * v0.5 PR-LeakAudit P3 — Optional path to a pre-built minimal-context
+   * plan-input bundle for planner-lead Phase B resumption. Set by the
+   * dispatcher only when spawning planner-lead AND the transcript already
+   * has a `step.research` synthesis (i.e. researcher handed off). Forwarded
+   * as `CRUMB_PLAN_INPUT_PATH`. Phase A spawns omit this path; the
+   * sandwich falls back to "read goal from transcript" for the cold path.
+   *
+   * Mirrors `judgeInputPath` (verifier hard isolation) but for planner-lead
+   * resume. Closes the 23-30K out-token leak observed in 01KQS37Z and
+   * 01KQV4CC where Phase B re-read the entire transcript including
+   * researcher tool noise.
+   */
+  plannerInputPath?: string;
+  /**
    * v0.5 PR-Inbox-Console — Tier 3 pairing. List of `user.intervene/pause/
    * resume/approve/veto` event ids drained from `progress_ledger.
    * pending_intervene_ids` at this spawn-start. Dispatcher forwards them as
