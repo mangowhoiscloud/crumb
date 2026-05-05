@@ -394,6 +394,23 @@ Critical clarification: **switching to WebSocket would not fix any of B1-B5.** T
 
 Fixing B1-B5 first is the right move; the SSE → WS migration (if ever) is a separate decision and lands cleaner on top of cursor-paginated data anyway.
 
+### 8.6 Critical caveat — Last-Event-ID requires server-side handling
+
+`EventSource` _sends_ the `Last-Event-ID` header automatically on reconnect, BUT the server must (a) emit `id: <ulid>` lines on every event so the browser tracks them, and (b) read the header on connect and skip ahead in `s.history`. Crumb's current `serveStream()` (`server.ts:780-845`) does **neither** — it never emits `id:` lines, and never reads `req.headers['last-event-id']`. The browser's machinery is in place; the server side is a no-op.
+
+Concretely, today the SSE write function is:
+
+```ts
+const write = (evt: LiveEvent): void => {
+  res.write(`event: ${evt.type}\n`);
+  res.write(`data: ${JSON.stringify(evt)}\n\n`); // no `id:` line
+};
+```
+
+That means even after a clean reconnect the browser sends `Last-Event-ID: ` (empty) because it has nothing recorded. So a network blip → full 25MB backfill replay, every time. The "SSE auto-reconnect resume" property §8.2 advertised is **theoretical** until §11 ships.
+
+The actual server-side handler is the implementation spec in §11 below. Until it lands, treat SSE reconnect on Crumb as "always full backfill" — same cost as cold-start.
+
 ## 9. Frontier alignment
 
 - **Datadog APM trace ingest** caps initial fetch at 100 spans + lazy-load via cursor (`?next_cursor=<id>`). Crumb's transcript is the same shape — ULID is already a sortable cursor.
@@ -402,7 +419,121 @@ Fixing B1-B5 first is the right move; the SSE → WS migration (if ever) is a se
 
 The current "all-history-on-connect" pattern is the same anti-pattern that cost Datadog's predecessors (Splunk, Loggly) cold-start latency in 2014–2016 — they all moved to cursor-based ingest by 2018. Crumb has the cursor (ULID) for free; just hasn't wired it.
 
-## 10. Linked pages
+## 10. Implementation spec — `Last-Event-ID` server handler
+
+This section is the binding spec for the implementation PR (separate from this docs PR). Without it the §8.2 / §8.6 promise of "SSE auto-replay on reconnect" stays theoretical.
+
+### 10.1 Wire-level requirements
+
+Per [W3C Server-Sent Events spec § 9.2.4](https://html.spec.whatwg.org/multipage/server-sent-events.html#concept-event-stream-last-event-id):
+
+1. Every `data:` chunk MUST be preceded by an `id: <stable-id>\n` line for the browser to record it.
+2. The recorded id is sent as the `Last-Event-ID:` request header on the **next** EventSource reconnect (browser-internal; no app code).
+3. The server's job on reconnect is: (a) read the header, (b) locate that id in its history, (c) replay only events AFTER it.
+
+Crumb's stable id of choice: the underlying transcript event's **ULID** (`msg.id`). It's already monotonic + unique, and the watcher's `s.history[]` is sorted by it.
+
+### 10.2 SSE write function — emit `id:` per event
+
+`packages/studio/src/server/server.ts` (current `serveStream`, line ~794):
+
+```ts
+// BEFORE — no id, browser can't track
+const write = (evt: LiveEvent): void => {
+  res.write(`event: ${evt.type}\n`);
+  res.write(`data: ${JSON.stringify(evt)}\n\n`);
+};
+
+// AFTER — `id:` line per append; heartbeats omit id (don't pollute cursor)
+const write = (evt: LiveEvent): void => {
+  res.write(`event: ${evt.type}\n`);
+  if (evt.type === 'append' && evt.msg?.id) {
+    res.write(`id: ${evt.msg.id}\n`);
+  }
+  res.write(`data: ${JSON.stringify(evt)}\n\n`);
+};
+```
+
+Heartbeats (`type: 'heartbeat'`) MUST NOT carry an id — they're transport-internal and would clobber the cursor. State-update events (`type: 'state'`) likewise omit it (they aren't replayable history).
+
+### 10.3 Connect-time replay logic
+
+```ts
+// Read browser-supplied cursor (lowercased per spec § 9.2.5)
+const lastEventId =
+  typeof req.headers['last-event-id'] === 'string' ? req.headers['last-event-id'].trim() : '';
+
+// Backfill — slice history past the cursor
+if (sessionFilter !== '*') {
+  const match = watcher.snapshot().find((s) => s.session_id === sessionFilter);
+  if (match) {
+    let slice = match.history;
+    if (lastEventId) {
+      const idx = slice.findIndex((m) => m.id === lastEventId);
+      if (idx >= 0) {
+        // Cursor found — replay only what follows.
+        slice = slice.slice(idx + 1);
+      } else {
+        // Cursor outside the in-memory window (server restart / B3 eviction).
+        // Two options:
+        //   1. Replay from start of recent window (safe; client may see dupes
+        //      if it kept some events, but ULID-keyed dedup on client handles it)
+        //   2. Send a `gap` event signalling "we lost your position, refetch
+        //      via /api/sessions/:id/transcript?before_id=<oldest-recent-id>"
+        // Pick (2) — explicit + lets client fetch precisely.
+        write({ type: 'gap', session_id: match.session_id, last_known_id: lastEventId });
+      }
+    }
+    for (const msg of slice) {
+      write({ type: 'append', session_id: match.session_id, msg });
+    }
+  }
+}
+```
+
+### 10.4 Multi-session stream (`session=*`)
+
+Last-Event-ID is a **single** value but `*` interleaves events from many sessions. Two viable patterns:
+
+- **A. Composite id**: `<session_id>:<event_id>` — server splits on `:` and reconstructs per-session position. Requires write side to also emit composite ids for `*` streams (different from per-session streams).
+- **B. Refuse cursor on `*`**: when `session_filter === '*'`, ignore Last-Event-ID and always replay from "now" (no backfill of historical events for the firehose). Single-session streams handle backfill; `*` is for state updates only.
+
+Recommended: **B**. The `*` stream is mostly used by `useSessionsSseBridge` for state-update events (`{type:'state', session_id, state: {...}}`), which aren't replay-relevant — only the latest matters. Per-session streams (`?session=<ulid>`) are the cursor-bearing path.
+
+### 10.5 Test plan
+
+```ts
+describe('serveStream — Last-Event-ID resume', () => {
+  it('emits `id:` line on append events', async () => {
+    // Connect, expect `id: 01H...` in raw SSE bytes
+  });
+
+  it('does NOT emit `id:` on heartbeat events', async () => {
+    // Heartbeats must not pollute the cursor
+  });
+
+  it('replays only events AFTER Last-Event-ID on reconnect', async () => {
+    // Seed 5 events; connect with Last-Event-ID = 3rd id; expect 4+5 only
+  });
+
+  it('emits `gap` when Last-Event-ID is outside the window', async () => {
+    // Cursor not in s.history → gap event with last_known_id
+  });
+
+  it('ignores Last-Event-ID on session=* stream', async () => {
+    // Multi-session firehose — full state replay regardless of cursor
+  });
+});
+```
+
+### 10.6 Cost + dependencies
+
+- LOC: ~25 in `server.ts` (write function update + connect-time slice) + 1 new event type `gap` in the wire schema (`packages/studio/src/server/types.ts`).
+- Tests: ~80 LOC in `packages/studio/src/server/server.test.ts`.
+- Dependencies: none. Independent of B1 cursor pagination (Last-Event-ID is the SSE-spec mechanism; B1 adds a parallel HTTP cursor query for explicit pagination).
+- Lands together with B3 (rolling window cap) most cleanly: the gap-event branch in §10.3 fires precisely when the cursor was evicted, and the client uses `/api/sessions/:id/transcript?before_id=<id>` to disk-fetch the missing range.
+
+## 11. Linked pages
 
 - `bagelcode-observability-gaps-2026-05-05.md` — sister metadata gap audit (closed §O1 / §O3 / §O5 / §O7 / §O8 by 2026-05-05 batch)
 - `bagelcode-session-deepdive-ritual-shipped-2026-05-05.md` — 2026-05-05 9-PR batch synthesis
