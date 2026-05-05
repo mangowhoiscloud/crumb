@@ -655,12 +655,23 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
       // `artifact_missing`. 01KQV4CC capybara session is the regression case.
       // Three-way drift between sandwich emit example, Zod schema, and reducer
       // is now closed: any of the three forms ingests cleanly.
+      //
+      // GAP-3 dedup (PR-LeakAudit audit) — when a builder emits BOTH the
+      // envelope array AND data.{path, sha256} for the same path, naively
+      // pushing both inflates task_ledger.artifacts and breaks anti-deception
+      // Rule 8 (data.file_count == count(artifact.created)). Use a Set keyed
+      // on path to absorb the duplicate; envelope sha256 wins if it differs
+      // (envelope is the canonical SoT per builder.md sandwich emit example).
+      const seenPaths = new Set<string>();
       for (const a of event.artifacts ?? []) {
+        if (!a.path || seenPaths.has(a.path)) continue;
+        seenPaths.add(a.path);
         next.task_ledger.artifacts.push({ path: a.path, sha256: a.sha256 });
       }
       const dataPath = (event.data as Record<string, unknown> | undefined)?.path;
       const dataSha = (event.data as Record<string, unknown> | undefined)?.sha256;
-      if (typeof dataPath === 'string' && dataPath.length > 0) {
+      if (typeof dataPath === 'string' && dataPath.length > 0 && !seenPaths.has(dataPath)) {
+        seenPaths.add(dataPath);
         next.task_ledger.artifacts.push({
           path: dataPath,
           sha256: typeof dataSha === 'string' ? dataSha : '',

@@ -131,7 +131,7 @@ describe('HandoffRequestedDataSchema', () => {
 });
 
 describe('ArtifactCreatedDataSchema', () => {
-  it('accepts canonical artifact entry', () => {
+  it('accepts canonical artifact entry (data form)', () => {
     const r = ArtifactCreatedDataSchema.safeParse({
       path: 'artifacts/spec.md',
       sha256: 'd5152a85'.padEnd(64, '0'),
@@ -139,6 +139,13 @@ describe('ArtifactCreatedDataSchema', () => {
       role: 'spec',
     });
     expect(r.success).toBe(true);
+  });
+
+  // GAP-7 (PR-LeakAudit audit) — envelope-only emit leaves data empty.
+  // Pre-fix this case produced a false-positive `artifact.created_data_schema_invalid`
+  // audit on every envelope emit. Now: empty data parses cleanly.
+  it('accepts an empty data block (envelope-only emit form)', () => {
+    expect(ArtifactCreatedDataSchema.safeParse({}).success).toBe(true);
   });
 
   it('rejects an unknown role', () => {

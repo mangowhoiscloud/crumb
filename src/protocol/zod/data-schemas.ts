@@ -337,10 +337,21 @@ export const HandoffRequestedDataSchema = z
  *
  * see: agents/builder.md §Must, agents/specialists/game-design.md §1.1
  */
+/**
+ * GAP-7 (PR-LeakAudit audit) — `path` and `sha256` are NOT required because
+ * an emitter may use the canonical envelope form
+ * `{kind:"artifact.created", artifacts:[{path,sha256,role}]}`
+ * which leaves `data` empty. Pre-fix the schema required `data.path` and
+ * fired false-positive `artifact.created_data_schema_invalid` audits on
+ * every envelope emit. Both forms are now valid:
+ *   - envelope-only: `data` empty / absent
+ *   - data-only:     `data.{path, sha256, ?bytes, ?role}`
+ *   - both (legal):   reducer dedupes (see src/reducer/index.ts case 'artifact.created')
+ */
 export const ArtifactCreatedDataSchema = z
   .object({
-    path: z.string(),
-    sha256: z.string(),
+    path: z.string().optional(),
+    sha256: z.string().optional(),
     bytes: z.number().int().nonnegative().optional(),
     role: z
       .enum([
