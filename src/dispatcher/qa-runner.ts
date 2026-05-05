@@ -152,6 +152,9 @@ export async function runQaCheckEffect(effect: QaCheckEffect, deps: QaRunnerDeps
       ...(result.runtime_resource_delta !== undefined
         ? { runtime_resource_delta: result.runtime_resource_delta }
         : {}),
+      ...(result.runtime_invariants !== undefined
+        ? { runtime_invariants: result.runtime_invariants }
+        : {}),
       loc_own_bytes: result.loc_own_bytes,
       lint_findings: result.lint_findings,
     },

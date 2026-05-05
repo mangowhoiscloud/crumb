@@ -66,6 +66,29 @@ export interface PlaywrightSmokeResult {
     leakSuspected: boolean;
   };
   /**
+   * v0.5 PR-Invariant — Stage 4 runtime invariant probe. Tracks min(player.y)
+   * across the 3 s stress phase. When the probe samples player.y BELOW the
+   * scene's ground baseline (game.tuning.world.ground_y or window.__GROUND_Y__,
+   * whichever is set) by more than the tolerance, flags the build as
+   * `playerBelowGround=true`. Catches the 01KQS37Z capybara failure family —
+   * manual y-clamp anti-pattern + additive-gravity tunneling. See
+   * wiki/references/bagelcode-phaser-ground-collision-2026-05-05.md.
+   *   - groundY        → the canonical ground baseline read from the scene
+   *   - minPlayerY     → smallest player.y (largest "down" — Phaser y axis
+   *                       is screen-down so larger y = lower on screen)
+   *   - playerBelowGround → strictly: minPlayerY > groundY + 32 px tolerance
+   *
+   * 32 px tolerance covers the body-sprite offset shifts during slide states
+   * + the capybara head poking ~16 px above the bike sprite's bottom origin.
+   * Raise the bar carefully — false positives here look like pipeline noise
+   * to a busy maintainer.
+   */
+  runtimeInvariants?: {
+    groundY: number | null;
+    minPlayerY: number;
+    playerBelowGround: boolean;
+  };
+  /**
    * Stage 2 — any scene reached SYS.RUNNING(5) within the timeout. Informational
    * (ArtifactsBench arXiv:2507.04952's "first interaction available" marker).
    */
@@ -137,6 +160,12 @@ const RUNTIME_STRESS_KEYPRESS_INTERVAL_MS = 150;
 // clear, action games spawn projectile pools, etc.).
 const RUNTIME_LEAK_DISPLAY_LIST_THRESHOLD = 100;
 const RUNTIME_LEAK_TWEEN_THRESHOLD = 50;
+// PR-Invariant — Stage 4 ground tolerance. The body-sprite offset shifts
+// during slide states + canonical capybara has a 16 px head pop above the
+// bottom origin, so a strict `playerY > groundY` test false-positives.
+// 32 px tolerance is the canonical "you've meaningfully fallen through"
+// threshold (covers slide setSize transitions + visual mascot offsets).
+const RUNTIME_GROUND_TOLERANCE_PX = 32;
 
 const MIME_BY_EXT: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -315,12 +344,24 @@ export const RUNTIME_SAMPLE_PROBE = `(() => {
   let playerX = 0, playerY = 0;
   try { playerX = (main.player && typeof main.player.x === 'number' && main.player.x) || 0; } catch { /* ignore */ }
   try { playerY = (main.player && typeof main.player.y === 'number' && main.player.y) || 0; } catch { /* ignore */ }
+  // PR-Invariant — read ground baseline from common locations (tuning,
+  // window, scene). Falls back through three conventions builders use.
+  let groundY = null;
+  try {
+    if (main.tuning && main.tuning.world && typeof main.tuning.world.ground_y === 'number') {
+      groundY = main.tuning.world.ground_y;
+    } else if (typeof window.__GROUND_Y__ === 'number') {
+      groundY = window.__GROUND_Y__;
+    } else if (main.player && typeof main.player.groundY === 'number') {
+      groundY = main.player.groundY;
+    }
+  } catch { /* ignore */ }
   let score = 0;
   try {
     const sm = main.scoreManager || main.score || main.scoreMgr;
     if (sm) score = (typeof sm.distance === 'number' && sm.distance) || (typeof sm.score === 'number' && sm.score) || 0;
   } catch { /* ignore */ }
-  return { tweens, displayList, scrollX, scrollY, playerX, playerY, score };
+  return { tweens, displayList, scrollX, scrollY, playerX, playerY, score, groundY };
 })()`;
 
 export async function runPlaywrightSmoke(
@@ -490,6 +531,14 @@ export async function runPlaywrightSmoke(
       let runtimeResourceDelta:
         | { displayListDelta: number; tweenDelta: number; leakSuspected: boolean }
         | undefined;
+      // PR-Invariant — Stage 4 player-below-ground tracker. We poll
+      // RUNTIME_SAMPLE_PROBE between every keypress batch and record
+      // max(player.y) (Phaser y is screen-down so larger y = lower on
+      // screen = closer to "below ground"). Compare against groundY +
+      // tolerance after the stress phase ends.
+      let runtimeInvariants:
+        | { groundY: number | null; minPlayerY: number; playerBelowGround: boolean }
+        | undefined;
       try {
         const before = (await page.evaluate(RUNTIME_SAMPLE_PROBE)) as RuntimeSample | null;
         if (before) {
@@ -499,6 +548,9 @@ export async function runPlaywrightSmoke(
           // and the gate degrades to advisory-only.
           const stressKeys = startKeys.length > 0 ? startKeys : ['Space', 'ArrowUp'];
           const stressEnd = Date.now() + RUNTIME_STRESS_DURATION_MS;
+          // Track the largest playerY observed (= deepest below screen
+          // top = closest to ground or below it). Stage 4 invariant.
+          let maxObservedPlayerY = before.playerY;
           while (Date.now() < stressEnd) {
             for (const k of stressKeys) {
               try {
@@ -508,6 +560,17 @@ export async function runPlaywrightSmoke(
               }
             }
             await new Promise((r) => setTimeout(r, RUNTIME_STRESS_KEYPRESS_INTERVAL_MS));
+            // PR-Invariant — sample mid-stress. Skipping the extra evaluate
+            // would miss transient excursions (player falls below ground for
+            // 200 ms then snaps back via clamp — exactly the 01KQS37Z mode).
+            try {
+              const mid = (await page.evaluate(RUNTIME_SAMPLE_PROBE)) as RuntimeSample | null;
+              if (mid && mid.playerY > maxObservedPlayerY) {
+                maxObservedPlayerY = mid.playerY;
+              }
+            } catch {
+              /* mid-sample failure → keep last known; don't bail */
+            }
           }
           const after = (await page.evaluate(RUNTIME_SAMPLE_PROBE)) as RuntimeSample | null;
           if (after) {
@@ -518,6 +581,7 @@ export async function runPlaywrightSmoke(
               after.playerY < before.playerY - 1 || // platformer: jump = lower y
               after.score > before.score;
             runtimeProgress = progressed ? 'ok' : 'stalled';
+            if (after.playerY > maxObservedPlayerY) maxObservedPlayerY = after.playerY;
             const displayListDelta = after.displayList - before.displayList;
             const tweenDelta = after.tweens - before.tweens;
             runtimeResourceDelta = {
@@ -527,10 +591,17 @@ export async function runPlaywrightSmoke(
                 displayListDelta > RUNTIME_LEAK_DISPLAY_LIST_THRESHOLD ||
                 tweenDelta > RUNTIME_LEAK_TWEEN_THRESHOLD,
             };
+            const groundY = after.groundY ?? before.groundY ?? null;
+            runtimeInvariants = {
+              groundY,
+              minPlayerY: maxObservedPlayerY,
+              playerBelowGround:
+                groundY !== null && maxObservedPlayerY > groundY + RUNTIME_GROUND_TOLERANCE_PX,
+            };
           }
         }
       } catch {
-        /* Stage 3 best-effort; failure → skipped, doesn't block. */
+        /* Stage 3+4 best-effort; failure → skipped, doesn't block. */
       }
 
       if (pageErrors.length > 0) {
@@ -543,6 +614,7 @@ export async function runPlaywrightSmoke(
           phaserStartedViaControlsFallback,
           runtimeProgress,
           runtimeResourceDelta,
+          runtimeInvariants,
           reason: `pageerror: ${pageErrors[0]?.slice(0, 200)}`,
         };
       }
@@ -556,6 +628,7 @@ export async function runPlaywrightSmoke(
           phaserStartedViaControlsFallback,
           runtimeProgress,
           runtimeResourceDelta,
+          runtimeInvariants,
           reason: `console error: ${consoleErrors[0]?.slice(0, 200)}`,
         };
       }
@@ -597,6 +670,7 @@ export async function runPlaywrightSmoke(
         phaserStartedViaControlsFallback,
         runtimeProgress,
         runtimeResourceDelta,
+        runtimeInvariants,
       };
     } finally {
       await browser.close().catch(() => undefined);
@@ -613,6 +687,7 @@ interface RuntimeSample {
   playerX: number;
   playerY: number;
   score: number;
+  groundY: number | null;
 }
 
 // Minimal types for the playwright surface we touch — keeps this file
