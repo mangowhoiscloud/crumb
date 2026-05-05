@@ -456,12 +456,30 @@ export async function runSession(opts: RunOptions): Promise<{ state: CrumbState 
           // user.resume through even when state.done is set. All other
           // events still respect the done flag (no new spawns once a
           // budget cap fires unless the user explicitly resumes).
+          //
+          // PR-Task61b extension — the verifier's in-flight tail
+          // (judge.score / verify.result / handoff.rollback) is also
+          // allowed through when state.done was set by a BUDGET cause
+          // (`state.budget_exhausted=true`). The verifier was already
+          // mid-CourtEval when the budget cap fired; its events were
+          // paid for, and silencing the rollback leaves the session in
+          // a "verifier said FAIL but builder never got the retry"
+          // limbo. The reducer's too_many_respec / too_many_verify /
+          // adaptive_stop guards cap any retry cascade, so allowing
+          // one more cycle is bounded. Verdict-cause done
+          // (verdict_pass / user_approve_partial) leaves
+          // budget_exhausted=false → tail events still gated.
           const peekKind = reduceQueue[0]!.kind;
-          const isUnblocker = peekKind === 'user.intervene' || peekKind === 'user.resume';
-          if (state.done && !isUnblocker) break;
+          const isUserUnblocker = peekKind === 'user.intervene' || peekKind === 'user.resume';
+          const isVerifierTail =
+            peekKind === 'judge.score' ||
+            peekKind === 'verify.result' ||
+            peekKind === 'handoff.rollback';
+          const isBudgetDrain = state.budget_exhausted && isVerifierTail;
+          if (state.done && !isUserUnblocker && !isBudgetDrain) break;
           const msg = reduceQueue.shift()!;
           if ((msg.kind === 'user.intervene' || msg.kind === 'user.resume') && state.done) {
-            state = { ...state, done: false };
+            state = { ...state, done: false, budget_exhausted: false };
           }
           const { state: nextState, effects } = reduce(state, msg);
           state = nextState;
@@ -536,7 +554,7 @@ export async function runSession(opts: RunOptions): Promise<{ state: CrumbState 
           // in-flight async dispatches will continue to completion (their
           // finally blocks decrement pendingItems and may attempt finish(),
           // which is idempotent via `resolved` guard).
-          state = { ...state, done: true };
+          state = { ...state, done: true, budget_exhausted: true };
           void dispatch({ type: 'done', reason: 'wall_clock_exhausted' }, deps)
             .then(() => finish({ state }))
             .catch(fail);

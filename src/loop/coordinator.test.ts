@@ -363,6 +363,117 @@ describe('task #61 gate fix — user.resume unblocks state.done', () => {
   }, 15_000);
 });
 
+describe('task #61b — verifier-autonomous tail drains past budget-cause done', () => {
+  /**
+   * Mid-CourtEval token_exhausted scenario: the verifier was already
+   * spawned, mid-run when the budget cap fired. The done event sets
+   * state.done=true; subsequent verifier-emitted events
+   * (judge.score / verify.result / handoff.rollback) would get gated
+   * out, silently dropping the rollback's spawn(builder).
+   *
+   * Fix: track WHY done fired. `verdict_pass` / `user_approve_partial`
+   * leave budget_exhausted=false (truly terminal). Everything else
+   * (token_exhausted / wall_clock_exhausted / ratchet_revert /
+   * adaptive_stop / too_many_*) sets budget_exhausted=true, allowing
+   * the verifier's tail through. The reducer's existing too_many_*
+   * caps prevent infinite cascades.
+   */
+  it('lets verifier handoff.rollback dispatch spawn(builder) when token_exhausted fires mid-CourtEval', async () => {
+    _resetWriterRegistryForTests();
+    const { sessionDir, transcriptPath, repoRoot } = await makeSession();
+    const sessionId = 'sess-task61b-1';
+
+    // Seed transcript: session.start, goal, qa.result. The qa.result
+    // case in the reducer sets next_speaker='verifier', so post-replay
+    // state has the right pointer for forceResumeKick → user.resume
+    // to spawn the verifier (via PR #238's gate-fix path).
+    const seed = new TranscriptWriter({ path: transcriptPath, sessionId });
+    await seed.append({
+      session_id: sessionId,
+      from: 'system',
+      kind: 'session.start',
+      body: `session ${sessionId} started`,
+    });
+    await seed.append({
+      session_id: sessionId,
+      from: 'user',
+      kind: 'goal',
+      body: 'task61b repro',
+    });
+    await seed.append({
+      session_id: sessionId,
+      from: 'system',
+      kind: 'qa.result',
+      data: { exec_exit_code: 0, build_event_id: 'fake-build' },
+    });
+
+    _resetWriterRegistryForTests();
+
+    const spawnedActors: string[] = [];
+    // Verifier adapter that simulates a mid-CourtEval token burst:
+    // emits agent.stop with metadata.tokens_in over the 50K hard cap,
+    // which makes the reducer set state.done=true AND
+    // state.budget_exhausted=true. THEN appends handoff.rollback —
+    // this is the live verifier-autonomous tail event that the gate
+    // pre-fix would silence and post-fix lets through.
+    class TokenBurstVerifierAdapter implements Adapter {
+      readonly id = 'mock';
+      async health(): Promise<{ ok: boolean }> {
+        return { ok: true };
+      }
+      async spawn(req: SpawnRequest): Promise<SpawnResult> {
+        spawnedActors.push(req.actor);
+        const w = new TranscriptWriter({
+          path: req.transcriptPath,
+          sessionId: req.sessionId,
+        });
+        if (req.actor === 'verifier') {
+          // Burn 350K tokens in one event → reducer's token_exhausted
+          // check fires (TOKEN_BUDGET_HARD default = 300K) →
+          // state.done=true, budget_exhausted=true.
+          await w.append({
+            session_id: req.sessionId,
+            from: 'verifier',
+            kind: 'agent.stop',
+            body: 'verifier stopped',
+            metadata: { tokens_in: 350_000, tokens_out: 0 },
+          });
+          // Then emit the rollback. Pre-fix: gate blocks because
+          // state.done=true. Post-fix: gate sees budget_exhausted=true
+          // + handoff.rollback peek → allow → spawn(builder).
+          await w.append({
+            session_id: req.sessionId,
+            from: 'verifier',
+            kind: 'handoff.rollback',
+            data: {
+              deviation: { type: 'Important' },
+              suggested_change: 'task61b mid-courteval rollback',
+            },
+          });
+        }
+        return { exitCode: 0, stdout: '', stderr: '', durationMs: 0 };
+      }
+    }
+
+    await runSession({
+      goal: 'task61b repro',
+      sessionDir,
+      sessionId,
+      repoRoot,
+      adapterOverride: 'mock',
+      idleTimeoutMs: 500,
+      forceResumeKick: true,
+      extraAdapters: [new TokenBurstVerifierAdapter()],
+    });
+
+    // verifier spawned via forceResumeKick → user.resume →
+    // next_speaker (set by qa.result on replay); builder spawned only
+    // if the rollback's spawn-effect made it past the budget gate.
+    expect(spawnedActors).toContain('verifier');
+    expect(spawnedActors).toContain('builder');
+  }, 15_000);
+});
+
 describe('v0.4 immediate-wake — reduce/dispatch decoupling', () => {
   it('reduces terminal events while prior spawn is still in flight', async () => {
     _resetWriterRegistryForTests();

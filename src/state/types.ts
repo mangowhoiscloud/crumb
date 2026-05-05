@@ -267,6 +267,22 @@ export interface CrumbState {
   goal_video_refs: string[];
   // Has the session reached a terminal state?
   done: boolean;
+  /**
+   * PR-Task61b — distinguishes a "budget-cause" done from a "verdict-cause"
+   * done. `verdict_pass` / `user_approve_partial` set this to false (we
+   * legitimately succeeded — no more work). Budget guards
+   * (token_exhausted / wall_clock_exhausted / ratchet_revert /
+   * adaptive_stop / too_many_respec / too_many_verify /
+   * verifier_unavailable) set it to true so the coordinator can let an
+   * already-running verifier's tail (handoff.rollback / verify.result
+   * with FAIL) drain into a final builder cycle. The natural retry caps
+   * (too_many_respec / too_many_verify / adaptive_stop) prevent infinite
+   * cascade.
+   *
+   * Replay-derivable: set by the same reducer cases that set `done`.
+   * Initial false; only flips to true when a budget-cause done fires.
+   */
+  budget_exhausted: boolean;
 }
 
 export const initialState = (sessionId: string): CrumbState => ({
@@ -307,4 +323,5 @@ export const initialState = (sessionId: string): CrumbState => ({
   goal_has_video_refs: false,
   goal_video_refs: [],
   done: false,
+  budget_exhausted: false,
 });
