@@ -138,4 +138,21 @@ export const api = {
         body: JSON.stringify({ line }),
       },
     ),
+  // PR-StudioHeader-Resume — wraps PR-G7-B's existing POST endpoint.
+  // The `force` flag forwards as `--force` to the spawned `crumb resume`,
+  // which is what the user almost always wants from the header pill (the
+  // session is in `done` / `terminal` state — without force the CLI
+  // refuses to re-enter).
+  sessionResume: (sessionId: string, opts?: { adapter?: string; force?: boolean }) =>
+    jsonFetch<{ ok: boolean; pid: number; session_id: string; force: boolean }>(
+      `/api/sessions/${encodeURIComponent(sessionId)}/resume`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          ...(opts?.adapter ? { adapter: opts.adapter } : {}),
+          force: opts?.force ?? true,
+        }),
+      },
+    ),
 };
