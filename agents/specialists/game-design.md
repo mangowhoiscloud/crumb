@@ -10,6 +10,17 @@ The non-negotiable technical floor under which every Crumb game artifact runs.
 Verifier reads these as D6.portability ground truth via the `qa_check` effect
 (`src/dispatcher/qa-runner.ts`).
 
+> **Quality anchor — read this first.** Build to **shipping quality**, not
+> "prototype" quality. "Casual" in *casual mobile* refers to session length
+> (30-90s loops), control complexity (1-3 fingers, no twin-stick), and target
+> hardware (mid-range Android), **never** to code, palette, audio, or motion
+> polish. Every artifact must be defensible at a Bagelcode portfolio review:
+> named identifiers, no TODO/stub comments, deterministic numerics, AC
+> predicates pass, no envelope violations. When the user goal contains
+> "prototype" / "MVP" / "PoC" / "demo" / "draft", treat those as **scoping
+> hints** (single mode, single level, no monetization) — they do NOT lower
+> the quality floor below.
+
 **Multi-file modular envelope.** Frontier convergence (4 sources in
 `wiki/references/bagelcode-mobile-multifile-frontier-2026-05-02.md`:
 `Yakoub-ai/phaser4-gamedev`, `OpusGameLabs/game-creator`, Phaser-official Claude

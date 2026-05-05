@@ -139,7 +139,7 @@ Common rules:
 
 Inline-read `skills/tdd-iron-law.md` for RED-GREEN-REFACTOR discipline:
 - Define a mental fail-test per AC item BEFORE writing the implementation
-- Write minimal code to pass; don't over-engineer
+- Write the minimum code each failing test demands — "minimum" means **scope, not quality**. Every shipped file MUST honor envelope constraints (60fps target, ≤5 MB assets, multi-file ESM, no Phaser 2 syntax, AC predicates pass) and read like production code at a Bagelcode portfolio review. Build to shipping quality even when the user goal says "prototype" / "PoC" / "MVP" — those words refer to **session length / control complexity for casual mobile**, never to code or polish quality.
 - REFACTOR only after `qa.result.exec_exit_code=0` (next round, not this spawn)
 
 #### Postgres persistence profile (§1.2, opt-in)

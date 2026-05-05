@@ -119,14 +119,38 @@ export function Waterfall(_props: IDockviewPanelProps) {
   const [now, setNow] = useState(() => Date.now());
   useReadCursors();
 
-  // Tick every second so in-flight bars grow live. Heatmap is gone, so
-  // this only affects the bar widths — no expensive recomputation.
+  // PR-VideoFlow-Round2 (UX fix): freeze the wall-clock when the session
+  // terminates. Pre-fix the 1Hz ticker kept advancing `now` after `done` /
+  // `session.end` arrived, which made `t1 = max(...spans.endTs, now)` grow
+  // unboundedly while the underlying spans stayed fixed — visually all
+  // existing bars *shrank* relative to the lengthening axis. The dispatcher
+  // already emits `kind=done` + `kind=session.end` (`src/dispatcher/live.ts`
+  // case 'done'), so we anchor on the earlier of those two, parsed once.
+  const sessionEndTs = useMemo<number | null>(() => {
+    for (const e of stream.events) {
+      if (e.kind === 'done' || e.kind === 'session.end') {
+        const t = Date.parse(e.ts);
+        if (Number.isFinite(t)) return t;
+      }
+    }
+    return null;
+  }, [stream.events]);
+
+  // Tick every second only while the session is live; once `done` arrives
+  // we never re-arm the interval — bar widths freeze at the terminal axis.
   useEffect(() => {
+    if (sessionEndTs !== null) return;
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [sessionEndTs]);
 
-  const spans = useMemo(() => deriveSpans(stream.events, now), [stream.events, now]);
+  // Use the frozen end-ts for both span derivation (caps in-flight bars at
+  // the session terminal) and axis layout (caps t1).
+  const effectiveNow = sessionEndTs ?? now;
+  const spans = useMemo(
+    () => deriveSpans(stream.events, effectiveNow),
+    [stream.events, effectiveNow],
+  );
   const lanes = useMemo(() => {
     const byActor = new Map<string, TranscriptEvent[]>();
     for (const e of stream.events) {
@@ -162,7 +186,7 @@ export function Waterfall(_props: IDockviewPanelProps) {
 
   const hasSpans = spans.length > 0;
   const t0 = hasSpans ? Math.min(...spans.map((s) => s.startTs)) : 0;
-  const t1 = hasSpans ? Math.max(...spans.map((s) => s.endTs), now) : 0;
+  const t1 = hasSpans ? Math.max(...spans.map((s) => s.endTs), effectiveNow) : 0;
   const total = Math.max(1, t1 - t0);
   const maxCost = Math.max(0, ...spans.map((s) => s.costUsd));
   const totalCost = spans.reduce((acc, s) => acc + s.costUsd, 0);

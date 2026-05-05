@@ -1,9 +1,16 @@
 {
   "name": "crumb",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Multi-agent execution harness for casual game prototyping. Pitch a game in one line, watch agents collaborate, intervene anytime.",
   "type": "module",
   "main": "dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./reducer": "./dist/reducer/index.js",
+    "./protocol/types": "./dist/protocol/types.js",
+    "./adapters": "./dist/adapters/types.js",
+    "./package.json": "./package.json"
+  },
   "bin": {
     "crumb": "dist/index.js"
   },
@@ -74,6 +81,17 @@
   "license": "MIT",
   "engines": {
     "node": ">=18.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mangowhoiscloud/crumb.git"
+  },
+  "homepage": "https://github.com/mangowhoiscloud/crumb#readme",
+  "bugs": {
+    "url": "https://github.com/mangowhoiscloud/crumb/issues"
   },
   "dependencies": {
     "@google/genai": "^1.52.0",

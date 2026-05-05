@@ -50,7 +50,7 @@ difficulty_curve:
 | Adding 5+ unique mechanics | Casual mobile games succeed with 1 binding constraint (BigDevSoon Void Balls "7-color palette") |
 | "Permadeath roguelite for casual user" | Genre mismatch — Bagelcode new-IP team = mobile casual |
 | Time limit > 90s default | Mobile session length = 30-60s |
-| Real-time multiplayer | Out of scope for prototype |
+| Real-time multiplayer | Out of scope for the casual-mobile envelope (offline-first, no runtime network) |
 
 ## Borrowed rules from Royal Match / Two Dots / Candy Crush (mobile match-3 reference)
 

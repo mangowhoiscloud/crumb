@@ -4,6 +4,48 @@ All notable changes to Crumb are documented here. Format: [Keep a Changelog 1.1.
 
 ## [Unreleased]
 
+### Changed — v1.1.0 release: video flow + packaging + UX polish (2026-05-05)
+
+Cumulative bump from 1.0.0. Headline = video research path now actually grounded (PR #228 retraction + Round 2 SDK re-introduction). Companion fixes for Studio waterfall time-axis bug, weak-language cues that pull LLM toward "good-enough" quality, and standard publish metadata.
+
+- **`package.json` 1.0.0 → 1.1.0** + new `exports` map (`./reducer`, `./protocol/types`, `./adapters`, `./package.json`), `publishConfig.access=public`, `repository`, `homepage`, `bugs` fields. Studio package follows (1.0.0 → 1.1.0; peerDependencies bumped).
+- **`@google/genai` 1.52.0** confirmed in production deps (added in PR-VideoFlow Round 2; lazy-loaded via dynamic import).
+- **`npm pack --dry-run`** — 211 files / 584.5 kB tarball / 2.6 MB unpacked. README + LICENSE + dist + protocol schemas + agents/skills + presets all included; tests / source / build artifacts excluded via `files` exclusion globs.
+
+### Added — Wiki: production-quality game music path research (2026-05-05)
+
+User asked for a research deliverable on lifting BGM/SFX out of "도트 전자음악" (Web Audio square-wave) tier toward production quality. New synthesis page `wiki/synthesis/bagelcode-game-music-production-2026-05-05.md` covers:
+
+- 7-model matrix (Suno v5 / Udio / Lyria 2/3/RealTime / Stable Audio 2.5 / MusicGen / ElevenLabs Music / ElevenLabs SFX v2 / jsfxr) with API availability, pricing, output format, license, replay determinism, game-BGM fit
+- Game-BGM-specific prompt template (Stable Audio 2.5) — seamless loop / intro-less / layer separation
+- 2026 shipping reality check — Balatro / Vampire Survivors / Buckshot Roulette all human-composed (AI is NOT yet the production standard for major indies); ElevenLabs Music's *Business Tycoon* mobile case study is the only frontier shipping reference
+- 3-tier Crumb integration recommendation (Free → Mid Stable Audio 2.5 + ElevenLabs SFX → Premium ElevenLabs Music / Lyria RealTime)
+- ~80 LOC implementation sketch (`src/dispatcher/audio-runner.ts` effect + envelope §1 cap up to ≤1.0MB + 1 preset + anti-deception rule) — builder/planner sandwich changes 0
+- Decision-pending matrix — envelope cap, replay determinism via sha256 cache, license cleanliness, evaluator demo effect
+
+**Status**: decision-pending. Implementation deferred to a follow-up PR per user direction.
+
+### Changed — Studio header: CRUMB STUDIO wordmark size up (2026-05-05)
+
+User feedback: the brand was too small to anchor the header. BrandMark icon 26 → 36 px, wordmark text 14 → 20 px, letter-spacing tightened to 0.02em, gap between mark and wordmark 4 → 6 px. Studio rebuilt + restarted on :7321.
+
+### Fixed — Studio waterfall + service-map: freeze wall-clock on session terminal (2026-05-05)
+
+Pre-fix the Waterfall and ServiceMap panels ran a `setInterval(setNow, 1Hz/5Hz)` ticker indefinitely. Once `done` / `session.end` arrived from the dispatcher, the underlying spans were fixed but `now` kept advancing → `t1 = max(...spans.endTs, now)` grew unboundedly → existing bars *visually shrank* relative to the lengthening axis. User report: "작업이 완료됐는데도 시간이 계속 측정이 돼서 기존 시간축 선이 줄어드는 경우."
+
+- Both panels now compute `sessionEndTs` from the first `kind=done` or `kind=session.end` event in the stream and use it as `effectiveNow` for `deriveSpans` + the `t1` axis cap.
+- The 1Hz/5Hz interval is gated on `sessionEndTs === null` — once terminal, the ticker never re-arms, so bar widths freeze at the canonical session end.
+- Done emission audit: 11 emit sites in reducer + watchdog `wall_clock_exhausted` + watchdog `idle + chain drained` cover every terminal path. The dispatcher's `case 'done'` (`src/dispatcher/live.ts:846`) appends BOTH `kind=done` and `kind=session.end` so the freeze anchor is robust to either being filtered.
+
+### Fixed — Sandwich weak-language cues that pull LLM toward "good-enough" quality (2026-05-05)
+
+Live smoke (HSR shorts video, transcript 01KQVSE9PC) confirmed user concern: builder's `kind=build` body literally contained "prototype" — propagated from the user goal text through the planner spec and into the build event description. Audit: 0 production-grade / shipping / polished hits across all sandwiches; 1 "Out of scope for prototype" + 1 "Write minimal code to pass; don't over-engineer" reaching the LLM.
+
+- **`agents/specialists/concept-designer.md:53`** — "Out of scope for prototype" → "Out of scope for the casual-mobile envelope (offline-first, no runtime network)".
+- **`agents/builder.md:142`** — "Write minimal code to pass; don't over-engineer" → "Write the minimum code each failing test demands — 'minimum' means **scope, not quality**. Every shipped file MUST honor envelope constraints (60fps, ≤5 MB assets, multi-file ESM, no Phaser 2 syntax) and read like production code at a Bagelcode portfolio review. Build to shipping quality even when the user goal says 'prototype' / 'PoC' / 'MVP' — those refer to **session length / control complexity**, never to code or polish quality."
+- **`agents/specialists/game-design.md` §1**  — quality anchor block prepended: "Build to **shipping quality**, not 'prototype' quality. 'Casual' refers to session length (30-90s), control complexity, target hardware — **never** to code, palette, audio, or motion polish. When the user goal contains 'prototype' / 'MVP' / 'PoC' / 'demo' / 'draft', treat those as **scoping hints**, not quality dilution."
+- Sandwich hashes regenerated for planner-lead / researcher / builder / verifier.
+
 ### Fixed — PR-VideoFlow Round 2: re-introduce minimal gemini-sdk for video Part construction (2026-05-05)
 
 Grounding research mid-PR-#230 against ai.google.dev/gemini-api/docs/video-understanding + google-gemini/gemini-cli issues #1691 / #3311 / #15634 + 2026-05 official samples revealed that **gemini-cli `-p` mode does NOT auto-ingest YouTube URLs as video**. The Gemini API requires a structured `Part(fileData=FileData(fileUri=...))`; gemini-cli's web_fetch / urlContext explicitly excludes YouTube; every OSS "Gemini + YouTube" project bypasses the CLI and calls the SDK directly. PR #228's "drop gemini-sdk, route video through gemini-cli" decision was based on the (incorrect) assumption that gemini-cli would handle YouTube natively — actually it would have produced text-only LLM hallucination of "video evidence", which is exactly the failure mode anti-deception Rule 5 (D5=0) was designed to catch.

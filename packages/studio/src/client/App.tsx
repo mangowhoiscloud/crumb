@@ -177,13 +177,15 @@ export function App() {
         className="flex items-center gap-3 border-b px-4 py-2"
         style={{ borderColor: 'var(--hairline)', background: 'var(--surface-1)' }}
       >
-        <BrandMark size={26} />
+        <BrandMark size={36} />
         <span
-          className="text-[14px] font-extrabold tracking-wide"
-          style={{ fontFamily: 'var(--font-brand)' }}
+          className="text-[20px] font-extrabold tracking-wide"
+          style={{ fontFamily: 'var(--font-brand)', letterSpacing: '0.02em' }}
         >
           CRUMB
-          <span style={{ marginLeft: 4, color: 'var(--ink-subtle)', fontWeight: 700 }}>STUDIO</span>
+          <span style={{ marginLeft: 6, color: 'var(--ink-subtle)', fontWeight: 700 }}>
+            STUDIO
+          </span>
         </span>
         <span style={{ flex: 1 }} />
         <span style={{ color: 'var(--ink-subtle)', fontSize: 12 }}>
