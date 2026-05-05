@@ -1,0 +1,68 @@
+name: Zod replay strict (historical session drift)
+
+# P1-5 from PR #222 post-mortem (2026-05-05).
+#
+# Runs `crumb replay --zod-strict` against pinned sample sessions. Catches
+# the case where a future schema change retro-actively breaks a historical
+# transcript — which would otherwise surface only when a user reopens an
+# old session via `crumb resume` or `crumb-studio`. PR-Zod's CHANGELOG
+# operational ratchet calls for Day 8 / Day 14 strict-mode flips; this job
+# tracks the FALSE-POSITIVE RATE of strict mode on real historical data so
+# we know whether the flip is safe.
+#
+# Schedule:
+#   - daily 09:00 KST (00:00 UTC)
+#   - on push to main (catches drift the moment a schema PR lands)
+#   - workflow_dispatch (manual run)
+#
+# Sample sessions live under `sessions/` in the repo. Currently zero
+# pinned — this workflow soft-passes when none exist; it activates when
+# we add the first pin (planned: copy 01KQS37Z capybara minimal slice +
+# 01KQQSHCNBB8 cat puzzle minimal slice as e2e fixtures, separate PR).
+
+on:
+  schedule:
+    - cron: '0 0 * * *' # daily 00:00 UTC = 09:00 KST
+  push:
+    branches: [main]
+    paths:
+      - 'src/protocol/zod/**'
+      - 'protocol/schemas/**'
+      - 'src/effects/qa-check.ts'
+      - 'src/effects/qa-interactive.ts'
+  workflow_dispatch:
+
+jobs:
+  replay-strict:
+    name: Replay strict on pinned sessions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run build
+      - name: Run zod-strict replay against pinned fixture sessions
+        run: |
+          # Pinned fixtures live under sessions/fixtures/ — committed in a
+          # follow-up PR. For now this loop iterates an empty set and
+          # exits 0 (soft-pass), but the structure is ready.
+          set -euo pipefail
+          fixtures_dir="sessions/fixtures"
+          if [ ! -d "$fixtures_dir" ]; then
+            echo "[replay-strict] no $fixtures_dir/ — soft-pass (add fixtures via separate PR)"
+            exit 0
+          fi
+          fail=0
+          for sess in "$fixtures_dir"/*/; do
+            id="$(basename "$sess")"
+            echo "::group::replay --zod-strict $id"
+            if ! node dist/index.js replay "$id" --zod-strict; then
+              echo "::error::replay --zod-strict failed on fixture $id"
+              fail=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $fail

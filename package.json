@@ -43,6 +43,8 @@
     "lint:knip": "knip --no-progress",
     "lint:deps": "depcruise src --config .dependency-cruiser.cjs",
     "lint:all": "npm run lint && npm run lint:knip && npm run lint:deps",
+    "verify": "npm run lint:all && npm run typecheck && npm run format:check && npm run zod:check-envelope && npm run check-lockfile && npm test && npm run build",
+    "check-lockfile": "node scripts/check-lockfile-platform-deps.mjs",
     "format:check": "prettier --check \"src/**/*.ts\" \"packages/*/src/**/*.ts\" \"protocol/schemas/**/*.json\" \"package.json\" \"tsconfig.json\"",
     "format": "prettier --write \"src/**/*.ts\" \"packages/*/src/**/*.ts\" \"protocol/schemas/**/*.json\" \"package.json\" \"tsconfig.json\"",
     "pretest": "npm run inline-studio-client",

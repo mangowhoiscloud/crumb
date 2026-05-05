@@ -7,9 +7,34 @@ on:
     branches: [main]
 
 jobs:
+  # P0-1 — preflight gate (PR #222 post-mortem 2026-05-05).
+  # 1차 CI 5/9 fail in PR #222 was a single root cause: package.json /
+  # package-lock.json drift exposed only on Linux (Linux-only @emnapi
+  # optional native deps were skipped from lockfile when `npm install`
+  # ran on macOS). Without preflight, all 11 jobs ran `npm ci` in
+  # parallel and 5 failed identically — noisy, slow to diagnose.
+  # This job runs first; everything else `needs:` it. One fail signal,
+  # other 10 jobs SKIP cleanly.
+  preflight-deps:
+    name: Lockfile sync (npm ci preflight)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - name: Verify package.json ↔ package-lock.json parity
+        run: |
+          # `npm ci --dry-run` exits 1 with EUSAGE on lockfile drift but
+          # does NOT install (saves ~30s vs full ci). Identical error
+          # surface to the failure mode it catches.
+          npm ci --dry-run
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
+    needs: [preflight-deps]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,6 +47,7 @@ jobs:
   lint-knip:
     name: Knip (dead code)
     runs-on: ubuntu-latest
+    needs: [preflight-deps]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,6 +60,7 @@ jobs:
   lint-deps:
     name: Dep-cruiser (architecture invariants)
     runs-on: ubuntu-latest
+    needs: [preflight-deps]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -46,6 +73,7 @@ jobs:
   typecheck:
     name: Type check
     runs-on: ubuntu-latest
+    needs: [preflight-deps]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -58,6 +86,7 @@ jobs:
   format:
     name: Format check
     runs-on: ubuntu-latest
+    needs: [preflight-deps]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -67,10 +96,28 @@ jobs:
       - run: npm ci
       - run: npm run format:check
 
+  zod-envelope-sync:
+    name: Zod envelope mirror in sync
+    runs-on: ubuntu-latest
+    needs: [preflight-deps]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      # PR-Zod codegen drift gate. envelope-generated.ts is committed;
+      # this re-generates into a tmp file and diffs. Drift here means
+      # a maintainer edited message.schema.json without re-running
+      # `npm run zod:gen-envelope` — block before downstream code reads
+      # a stale type.
+      - run: npm run zod:check-envelope
+
   test:
     name: Test (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
-    needs: [lint, typecheck]
+    needs: [preflight-deps, lint, typecheck]
     strategy:
       matrix:
         node: ['18', '20', '22']
@@ -104,6 +151,7 @@ jobs:
   validate-schemas:
     name: Validate JSON Schemas
     runs-on: ubuntu-latest
+    needs: [preflight-deps]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
