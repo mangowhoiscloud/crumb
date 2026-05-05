@@ -305,6 +305,40 @@ describe('dispatcher usage forwarding', () => {
     expect(stop?.metadata?.tokens_in).toBeUndefined();
     expect(stop?.metadata?.cost_usd).toBeUndefined();
   });
+
+  // PR-LeakAudit-O1 follow-up — pre-fix agent.wake / agent.stop emitted
+  // metadata.model only when the active preset had a binding entry.
+  // Ambient (no preset) sessions left model=null on every wake/stop —
+  // researcher (0/39) + verifier (0/58) full blackout in 01KQV4CC.
+  it('stamps inferred model on agent.wake + agent.stop in ambient mode (no preset binding)', async () => {
+    // Use an adapter id that maps to a known fallback (claude-local →
+    // claude-sonnet-4-6) but DON'T pass a binding effect — so we
+    // exercise the inferBindingFromAdapter() fallback path.
+    class AmbientClaudeAdapter implements Adapter {
+      readonly id = 'claude-local';
+      async health(): Promise<{ ok: boolean }> {
+        return { ok: true };
+      }
+      async spawn(): Promise<SpawnResult> {
+        return { exitCode: 0, stdout: '', stderr: '', durationMs: 5 };
+      }
+    }
+    const adapter = new AmbientClaudeAdapter();
+    const deps = await makeTimeoutDeps(adapter, 1000);
+    await dispatch({ ...spawnEffect, adapter: adapter.id }, deps);
+
+    const events = await readEvents(deps.transcriptPath);
+    const wake = events.find((e) => e.kind === 'agent.wake');
+    const stop = events.find((e) => e.kind === 'agent.stop');
+    // Pre-fix: metadata.model was undefined on both. Post-fix: stamped
+    // from inferBindingFromAdapter('claude-local') = claude-sonnet-4-6.
+    expect(wake?.metadata?.model).toBe('claude-sonnet-4-6');
+    expect(stop?.metadata?.model).toBe('claude-sonnet-4-6');
+    expect(wake?.metadata?.harness).toBe('claude-code');
+    expect(wake?.metadata?.provider).toBe('anthropic');
+    expect(stop?.metadata?.harness).toBe('claude-code');
+    expect(stop?.metadata?.provider).toBe('anthropic');
+  });
 });
 
 describe('dispatcher — G-C length bias firewall (verifier-only)', () => {

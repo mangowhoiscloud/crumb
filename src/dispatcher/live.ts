@@ -407,6 +407,12 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
       const fallbackBinding = inferBindingFromAdapter(adapterId);
       const wakeHarness = binding?.harness ?? fallbackBinding?.harness;
       const wakeProvider = binding?.provider ?? fallbackBinding?.provider;
+      // PR-LeakAudit-O1 follow-up — model fallback. Pre-fix this used
+      // only `binding?.model`, so ambient (no preset) spawns left
+      // metadata.model null on every agent.wake. Wiki §1.6 audit:
+      // 0/6 wake events had model in 01KQV4CC. Now matches the
+      // spawn-call path (line ~556) which already applied the fallback.
+      const wakeModel = binding?.model ?? fallbackBinding?.model;
       await deps.writer.append({
         session_id: deps.sessionId,
         from: effect.actor,
@@ -417,7 +423,7 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
           tool: 'dispatch-auto-wake@v1',
           ...(wakeHarness ? { harness: wakeHarness } : {}),
           ...(wakeProvider ? { provider: wakeProvider } : {}),
-          ...(binding?.model ? { model: binding.model } : {}),
+          ...(wakeModel ? { model: wakeModel } : {}),
           // v0.5 PR-Inbox-Console — Tier 3 stamp. The first event of a spawn
           // carries the drained user.* ids so the inbox panel can fold this
           // wake (and the events that follow until the next spawn) under the
@@ -801,11 +807,13 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
       const stopProvider = binding?.provider ?? stopFallback?.provider;
       if (stopHarness) stopMetadata.harness = stopHarness;
       if (stopProvider) stopMetadata.provider = stopProvider;
-      // Prefer adapter-reported model (real model used) over binding.model
-      // (declared model). usage.model already wins above when adapter knows;
-      // fall back to binding.model so codex/gemini sessions aren't blank.
-      if (typeof stopMetadata.model !== 'string' && binding?.model) {
-        stopMetadata.model = binding.model;
+      // Prefer adapter-reported model (real model used) over declared model.
+      // usage.model already wins above when adapter knows; fall back to
+      // binding.model, then to inferred fallback (covers ambient — no
+      // preset). Wiki §1.6: 0/5 stop events had model in 01KQV4CC.
+      if (typeof stopMetadata.model !== 'string') {
+        const fallbackStopModel = binding?.model ?? stopFallback?.model;
+        if (fallbackStopModel) stopMetadata.model = fallbackStopModel;
       }
       // v0.5 PR-Inbox-Console — Tier 3 stamp on agent.stop too so the inbox
       // panel keeps the spawn's bracket (wake → … → stop) under the same
