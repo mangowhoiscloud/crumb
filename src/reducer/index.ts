@@ -183,6 +183,18 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
     case 'done':
     case 'session.end': {
       next.done = true;
+      // PR-Task61b — replay-derive budget_exhausted from the done event
+      // body so the coordinator can distinguish a budget-cause done
+      // (in-flight verifier should drain) from a verdict-cause done
+      // (truly terminal). The body is set by the dispatcher's
+      // `kind=done` writer to `effect.reason`; everything except
+      // `verdict_pass` and `user_approve_partial*` is a budget cause.
+      if (event.kind === 'done') {
+        const reason = (event.body ?? '').trim();
+        const isVerdictDone =
+          reason === 'verdict_pass' || reason.startsWith('user_approve_partial');
+        if (!isVerdictDone) next.budget_exhausted = true;
+      }
       break;
     }
 
@@ -285,6 +297,7 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
         next.progress_ledger.respec_count += 1;
         if (next.progress_ledger.respec_count > RESPEC_MAX) {
           next.done = true;
+          next.budget_exhausted = true;
           effects.push({ type: 'done', reason: 'too_many_respec' });
           break;
         }
@@ -452,6 +465,7 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
       const verifierBreaker = next.progress_ledger.circuit_breaker['verifier'];
       if (verifierBreaker?.state === 'OPEN') {
         next.done = true;
+        next.budget_exhausted = true;
         effects.push({ type: 'done', reason: 'verifier_unavailable' });
         break;
       }
@@ -498,6 +512,7 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
         next.progress_ledger.verify_count += 1;
         if (next.progress_ledger.verify_count > VERIFY_MAX) {
           next.done = true;
+          next.budget_exhausted = true;
           effects.push({ type: 'done', reason: 'too_many_verify' });
           break;
         }
@@ -512,6 +527,7 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
           next.progress_ledger.max_aggregate_msg_id = event.id;
         } else if (prev - aggregate >= RATCHET_REGRESSION_THRESHOLD) {
           next.done = true;
+          next.budget_exhausted = true;
           effects.push({ type: 'done', reason: 'ratchet_revert' });
           break;
         }
@@ -519,6 +535,7 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
       // Adaptive stop: if last 2 verdicts have variance < 1.0, force done.
       if (shouldAdaptiveStop(next.progress_ledger.score_history)) {
         next.done = true;
+        next.budget_exhausted = true;
         effects.push({ type: 'done', reason: 'adaptive_stop' });
         break;
       }
@@ -833,6 +850,7 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
     next.progress_ledger.session_token_total = nextTotal;
     if (!next.done && nextTotal >= TOKEN_BUDGET_HARD) {
       next.done = true;
+      next.budget_exhausted = true;
       effects.push({ type: 'done', reason: 'token_exhausted' });
     } else if (!next.done && prevTotal < TOKEN_BUDGET_HOOK && nextTotal >= TOKEN_BUDGET_HOOK) {
       effects.push({
@@ -991,6 +1009,7 @@ function routeOnVerdict(
   if (eng?.state === 'OPEN') {
     if (next.progress_ledger.adapter_override['builder'] === 'claude-local') {
       next.done = true;
+      next.budget_exhausted = true;
       return [{ type: 'done', reason: 'builder_circuit_open' }];
     }
     next.progress_ledger.adapter_override['builder'] = 'claude-local';
