@@ -62,10 +62,14 @@ Karpathy 2026-01 pitfall #2: "LLMs really like to bloat abstractions and APIs." 
 ## Verify gate (Pre-PR Quality Gate)
 
 ```bash
-npm run lint && npm run lint:knip && npm run lint:deps && npm run typecheck && npm run format:check && npm test && npm run build
+npm run verify
 ```
 
-Or shorthand: `npm run lint:all && npm run typecheck && npm run format:check && npm test && npm run build`.
+One command runs the full ratchet: `lint:all` (eslint + knip + dep-cruiser) → `typecheck` → `format:check` → `zod:check-envelope` → `test` → `build`. Equivalent expanded form (kept here for grep / explicitness when one stage needs to be skipped):
+
+```bash
+npm run lint && npm run lint:knip && npm run lint:deps && npm run typecheck && npm run format:check && npm run zod:check-envelope && npm test && npm run build
+```
 
 The three lint stages map to 2026 frontier evidence:
 - `lint` — eslint + sonarjs (cognitive-complexity 20 / no-identical-functions / no-duplicate-string). Cognitive complexity is a better LLM context-hop proxy than McCabe cyclomatic.

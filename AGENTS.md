@@ -180,7 +180,7 @@ npx crumb-studio               # http://127.0.0.1:7321/  (auto-opens browser)
 - Type check: `npm run typecheck`
 - Test: `npm test`
 - Format: `npm run format` (Prettier)
-- Pre-PR Quality Gate: `npm run lint && npm run typecheck && npm run format:check && npm test && npm run build`
+- Pre-PR Quality Gate: `npm run verify` (single command runs lint:all → typecheck → format:check → zod:check-envelope → test → build)
 
 ### How to run a session
 
