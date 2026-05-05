@@ -50,8 +50,10 @@ subagent_spawn                = "skills/subagent-spawn.md"
 
 [specialists.planner-lead]
 concept   = "agents/specialists/concept-designer.md"
-research  = "agents/specialists/researcher.md"
 design    = "agents/specialists/visual-designer.md"
+# PR-DropSoloSdk: agents/specialists/researcher.md was promoted to its own
+# actor (agents/researcher.md) in v0.3.0; the specialist file no longer
+# exists, so this slot is gone.
 
 [verifier]
 mode                     = "courteval"

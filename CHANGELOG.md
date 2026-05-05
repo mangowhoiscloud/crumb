@@ -4,6 +4,19 @@ All notable changes to Crumb are documented here. Format: [Keep a Changelog 1.1.
 
 ## [Unreleased]
 
+### Removed — PR-DropSoloSdk: solo + sdk-enterprise presets retired (2026-05-05)
+
+User directive: `solo` was a thin label over ambient with no real binding distinction, and `sdk-enterprise` had no dedicated SDK adapter — the `anthropic-sdk` / `openai-sdk` / `google-sdk` harness values rebound to the same `*-local` CLI subprocesses, so it was nominal. Catalogue is now 3 presets: `bagelcode-cross-3way` / `bagelcode-video-research` / `mock`. For "single-host" environments (Claude Max only), users should run without `--preset` (ambient — entry host follows).
+
+- **Deleted**: `.crumb/presets/solo.toml`, `.crumb/presets/sdk-enterprise.toml`.
+- **Recommendation tables updated**:
+  - `src/helpers/config.ts#KEYWORDS` — solo / sdk-enterprise rules removed; new `bagelcode-video-research` rule added (matches `video` / `youtube` / `비디오` / `영상` / `multimodal`).
+  - `src/helpers/doctor.ts` — `recommended_presets` swaps the `solo` row for `bagelcode-video-research` (viable when claude + gemini both authed).
+- **Tool descriptions**: `src/cli.ts`, `src/mcp-server.ts`, `src/mcp-write-tools.ts` enumerate `bagelcode-cross-3way / bagelcode-video-research / mock` instead of the dropped names.
+- **Studio**: `NewSessionForm.tsx` PRESETS array swaps `solo` + `sdk-enterprise` chips for a `video-research` chip; ambient + mock + cross-3way + video-research = 4 chips.
+- **Docs**: AGENTS.md, README.md, `.claude/skills/crumb/SKILL.md` preset tables updated; deprecation note added pointing single-host users at ambient and signaling that `sdk-enterprise` can be reintroduced if real SDK adapters land.
+- **Stale specialist ref**: `agents/specialists/researcher.md` was promoted to its own actor in v0.3.0 and the file no longer exists. `mock.toml` carried a dead `specialists.planner-lead.research` pointer to it; that line is removed (preset-loader does not consume the key, so the reference was cosmetic-but-misleading). The remaining presets did not have the dead ref.
+
 ### Removed — PR-DropGeminiSdk: gemini-sdk adapter retired (2026-05-05)
 
 User directive ("어댑터 리스트에서 Gemini sdk 제거해 — 라우팅할 땐 gemini-cli 사용하도록 해"). The gemini-cli host harness is sufficient for the video-research path (Gemini 3.1 Pro native YouTube URL ingestion) and removes the redundant SDK key dependency. Replay-compat is preserved: the `'gemini-sdk'` value stays on the `Harness` type / JSON schema enum / `cli.ts` VALID_HARNESSES so historical transcripts still parse, but the runtime adapter no longer exists — `HARNESS_TO_ADAPTER['gemini-sdk']` rebinds to `'gemini-local'` so any preset still naming `harness="gemini-sdk"` falls through to gemini-cli transparently.

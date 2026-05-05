@@ -32,7 +32,7 @@ export interface ActorBinding {
   provider: Provider;
   /** Resolved model. */
   model: string;
-  /** Optional auth method (e.g., 'api-key' for sdk-enterprise preset). */
+  /** Optional auth method (e.g., 'api-key' — informational label, no separate adapter). */
   auth?: string;
   /** Resolved effort (low/med/high). Provider-specific mapping at adapter spawn. */
   effort?: 'low' | 'med' | 'high';

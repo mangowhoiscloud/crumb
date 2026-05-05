@@ -112,7 +112,7 @@ export function registerWriteTools(server: McpServer, root: string): void {
           .string()
           .optional()
           .describe(
-            'Preset name from .crumb/presets/. e.g. bagelcode-cross-3way / mock / sdk-enterprise / solo. Omit for ambient (entry host follows). Pass only when user explicitly named one.',
+            'Preset name from .crumb/presets/. e.g. bagelcode-cross-3way / bagelcode-video-research / mock. Omit for ambient (entry host follows). Pass only when user explicitly named one.',
           ),
         adapter: z
           .string()
