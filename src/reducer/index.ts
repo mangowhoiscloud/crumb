@@ -189,7 +189,9 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
         persistence_profile?: unknown;
       };
       const refs = Array.isArray(goalData.video_refs) ? goalData.video_refs : [];
-      next.goal_has_video_refs = refs.some((r) => typeof r === 'string' && r.length > 0);
+      const cleanRefs = refs.filter((r): r is string => typeof r === 'string' && r.length > 0);
+      next.goal_has_video_refs = cleanRefs.length > 0;
+      next.goal_video_refs = cleanRefs;
       // v0.4: explicit profile pre-selection from CLI flags / Studio picker.
       // When absent, leave undefined so planner-lead resolves via researcher
       // proposal (genre) + leaderboard-marker trigger logic (persistence).
@@ -495,11 +497,13 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
         });
       }
       next.progress_ledger.next_speaker = target;
+      const handoffVideoRefs = videoRefsForSpawn(next, target);
       effects.push({
         type: 'spawn',
         actor: target,
         adapter: pickAdapter(next, target as 'planner-lead' | 'builder' | 'verifier'),
         sandwich_appends: collectSandwichAppends(next, target),
+        ...(handoffVideoRefs ? { video_refs: handoffVideoRefs } : {}),
       });
       break;
     }
@@ -578,11 +582,13 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
           queued !== 'coordinator' &&
           queued !== 'validator'
         ) {
+          const queuedVideoRefs = videoRefsForSpawn(next, queued);
           effects.push({
             type: 'spawn',
             actor: queued,
             adapter: pickAdapter(next, queued as 'planner-lead' | 'builder' | 'verifier'),
             sandwich_appends: collectSandwichAppends(next, queued),
+            ...(queuedVideoRefs ? { video_refs: queuedVideoRefs } : {}),
           });
         }
       }
@@ -697,11 +703,13 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
       if (event.to === 'researcher' && event.from === 'planner-lead') {
         next.progress_ledger.next_speaker = 'researcher';
         const adapter = pickAdapter(next, 'researcher');
+        const researcherVideoRefs = videoRefsForSpawn(next, 'researcher');
         effects.push({
           type: 'spawn',
           actor: 'researcher',
           adapter,
           sandwich_appends: collectSandwichAppends(next, 'researcher'),
+          ...(researcherVideoRefs ? { video_refs: researcherVideoRefs } : {}),
         });
         break;
       }
@@ -1167,12 +1175,14 @@ function routeIntervene(next: CrumbState, event: Message, data: InterveneData): 
     data.goto !== 'validator'
   ) {
     next.progress_ledger.next_speaker = data.goto;
+    const gotoVideoRefs = videoRefsForSpawn(next, data.goto);
     out.push({
       type: 'spawn',
       actor: data.goto,
       adapter: pickAdapter(next, data.goto as 'planner-lead' | 'builder' | 'verifier'),
       prompt: event.body,
       sandwich_appends: collectSandwichAppends(next, data.goto),
+      ...(gotoVideoRefs ? { video_refs: gotoVideoRefs } : {}),
     });
   } else if (
     data.target_actor &&
@@ -1189,12 +1199,14 @@ function routeIntervene(next: CrumbState, event: Message, data: InterveneData): 
     !next.progress_ledger.paused_actors.includes(data.target_actor)
   ) {
     next.progress_ledger.next_speaker = data.target_actor;
+    const targetVideoRefs = videoRefsForSpawn(next, data.target_actor);
     out.push({
       type: 'spawn',
       actor: data.target_actor,
       adapter: pickAdapter(next, data.target_actor as 'planner-lead' | 'builder' | 'verifier'),
       prompt: event.body,
       sandwich_appends: collectSandwichAppends(next, data.target_actor),
+      ...(targetVideoRefs ? { video_refs: targetVideoRefs } : {}),
     });
   }
   return out;
@@ -1260,6 +1272,19 @@ function autoNarrativeDebt(state: CrumbState, actor: Actor): string | null {
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+/**
+ * PR-VideoFlow — return `state.goal_video_refs` only when this spawn targets
+ * the researcher actor on a video session. Used by every spawn-effect builder
+ * site to populate `SpawnEffect.video_refs` uniformly. Returns undefined for
+ * non-researcher spawns and for the text-only research path.
+ */
+function videoRefsForSpawn(state: CrumbState, actor: string): string[] | undefined {
+  if (actor !== 'researcher') return undefined;
+  if (!state.goal_has_video_refs) return undefined;
+  if (state.goal_video_refs.length === 0) return undefined;
+  return state.goal_video_refs;
 }
 
 function pickAdapter(

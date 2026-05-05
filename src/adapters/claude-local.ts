@@ -28,7 +28,7 @@ import {
   checkAdapterHealth,
   makeLineSplitter,
   parseClaudeStreamProgress,
-  resolvePrompt,
+  resolvePromptWithVideoRefs,
 } from './_shared.js';
 
 export class ClaudeLocalAdapter implements Adapter {
@@ -48,13 +48,15 @@ export class ClaudeLocalAdapter implements Adapter {
     // or as a prompt argument when using --print"). Most reducer spawn effects
     // (goal → planner-lead, spec → builder, qa.result → verifier, fallback)
     // omit `prompt` because the actor's job is fully described by the sandwich.
-    // resolvePrompt() falls back to DEFAULT_SPAWN_PROMPT in _shared.ts.
+    // resolvePromptWithVideoRefs() falls back to DEFAULT_SPAWN_PROMPT in
+    // _shared.ts when no prompt is set, and appends a `--- video_refs ---`
+    // block when the spawn carries researcher video URLs (PR-VideoFlow).
     // stream-json output gives us usage telemetry (tokens_in/out, cache, cost)
     // in the final `result` event. We must also pass --verbose; the Claude CLI
     // refuses --output-format=stream-json --print without it.
     const args = [
       '-p',
-      resolvePrompt(req),
+      resolvePromptWithVideoRefs(req),
       '--append-system-prompt',
       sandwich,
       '--add-dir',

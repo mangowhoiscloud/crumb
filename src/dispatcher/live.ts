@@ -502,6 +502,14 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
           ...(effect.consumed_intervene_ids && effect.consumed_intervene_ids.length > 0
             ? { consumedIntervenIds: effect.consumed_intervene_ids }
             : {}),
+          // PR-VideoFlow — researcher spawn carries the goal's video URL list
+          // when present. Adapters inline the URLs into the prompt body so
+          // the LLM has explicit access without depending on tool-use to
+          // read transcript.jsonl. Reducer sets effect.video_refs only on
+          // researcher spawns where state.goal_has_video_refs is true.
+          ...(effect.video_refs && effect.video_refs.length > 0
+            ? { videoRefs: effect.video_refs }
+            : {}),
           signal: timers.controller.signal,
           onStdoutActivity: timers.onStdoutActivity,
           onStdoutChunk: (b) => {

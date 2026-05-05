@@ -251,12 +251,20 @@ export interface CrumbState {
    * Whether the session's `kind=goal` carried `data.video_refs: string[]` with
    * at least one entry. Set in the goal reducer case; consumed by
    * `pickAdapter('researcher')` to route the spawn:
-   *   true  → gemini-sdk (programmatic video evidence path, real SDK calls)
-   *   false → claude-local / ambient (LLM-driven text research, real reasoning)
-   * Replaces the previous gemini-sdk text-only stub branch (which emitted
-   * empty reference_games[] + design_lessons[] regardless of input).
+   *   true  → gemini-local (gemini-cli + Gemini 3.1 Pro, native YouTube URL)
+   *   false → claude-local / ambient (LLM-driven text research)
+   * Distinct from `goal_video_refs` so legacy code paths reading the boolean
+   * stay untouched.
    */
   goal_has_video_refs: boolean;
+  /**
+   * PR-VideoFlow — actual URL list (was previously dropped by the reducer
+   * once `goal_has_video_refs` was set). Consumed by the spawn-effect
+   * builder for `researcher` so dispatcher → adapter can inline the URLs
+   * into the prompt body. Empty array when `goal_has_video_refs` is false.
+   * Replay-deterministic: derived only from the goal event's `data.video_refs`.
+   */
+  goal_video_refs: string[];
   // Has the session reached a terminal state?
   done: boolean;
 }
@@ -297,5 +305,6 @@ export const initialState = (sessionId: string): CrumbState => ({
   last_builder_provider: null,
   research_video_evidence_ids: [],
   goal_has_video_refs: false,
+  goal_video_refs: [],
   done: false,
 });

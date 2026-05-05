@@ -4,6 +4,22 @@ All notable changes to Crumb are documented here. Format: [Keep a Changelog 1.1.
 
 ## [Unreleased]
 
+### Fixed — PR-VideoFlow: researcher actually receives video URLs (2026-05-05)
+
+Closes the V1-V6 GAPs surfaced during PR #228 post-merge audit. PR #228 routed the researcher's video case to `gemini-local` (was `gemini-sdk` → silently substituted to `claude-local`), but the URLs themselves never reached the gemini-cli subprocess: SpawnRequest had no `videoRefs` field, the dispatcher passed nothing, and the `gemini-local` adapter only ran `gemini -p <DEFAULT_SPAWN_PROMPT> --system-prompt <sandwich>`. Researcher's `agents/researcher.md:104` "For each accepted video_ref, **call the SDK** with prompt structure" reflected the retired gemini-sdk pattern; under gemini-cli, the LLM had no way to know which URLs to process unless it tool-called `cat $CRUMB_TRANSCRIPT_PATH` (`--yolo` mode + tool reliability uncertain).
+
+End-to-end fix: URLs now flow `goal.data.video_refs → state.goal_video_refs → SpawnEffect.video_refs → SpawnRequest.videoRefs → adapter prompt body` with a `--- video_refs ... --- end video_refs ---` block the sandwich parses deterministically.
+
+- **`src/state/types.ts`** — new `goal_video_refs: string[]` (URL list, replaces the previous "drop after setting boolean" pattern). `goal_has_video_refs: boolean` retained for backward compat.
+- **`src/reducer/index.ts`** — goal handler populates both `goal_has_video_refs` + `goal_video_refs` from the cleaned (string-only, non-empty) `event.data.video_refs`. New helper `videoRefsForSpawn(state, actor)` returns the list only for `actor === 'researcher'` on a video session. Inserted into 5 spawn-effect builders that can target the researcher (handoff fallthrough / step.research.video → researcher / queued / user.intervene goto / user.intervene target_actor).
+- **`src/effects/types.ts`** — `SpawnEffect.video_refs?: string[]`.
+- **`src/adapters/types.ts`** — `SpawnRequest.videoRefs?: string[]`.
+- **`src/dispatcher/live.ts`** — passes `videoRefs: effect.video_refs` to `adapter.spawn(...)` when set.
+- **`src/adapters/_shared.ts`** — new `resolvePromptWithVideoRefs(req)` helper. Falls through to `resolvePrompt(req)` for the no-video case; appends a numbered URL list framed by `--- video_refs (process each per agents/researcher.md §2 multi-modal extraction) ---` / `--- end video_refs ---` markers when non-empty. Empty / non-string entries filtered.
+- **`src/adapters/{gemini-local, claude-local, codex-local}.ts`** — all 3 binary-CLI adapters switch from `resolvePrompt` to `resolvePromptWithVideoRefs` so video URLs reach any adapter the researcher might bind to (preset overrides + circuit-OPEN swaps included).
+- **`agents/researcher.md`** — drops "call the SDK" language. New §2 leader explains the prompt-body convention: "The dispatcher inlines the URL list into your prompt body under a `--- video_refs ... --- end video_refs ---` block; do NOT depend on `cat $CRUMB_TRANSCRIPT_PATH` to find them." Sandwich hash regenerated.
+- **Tests** — `_shared.test.ts` adds 6 cases for `resolvePromptWithVideoRefs` (default fallback / prompt-only / video block / filter empties / undefined / empty array). `reducer/index.test.ts` updates the existing video-routing test to assert `state.goal_video_refs` + `effect.video_refs` carry the full URL list, and adds 2 new cases (no-video path omits `video_refs` from the spawn effect; goal handler filters non-string / empty entries).
+
 ### Removed — PR-DropSoloSdk: solo + sdk-enterprise presets retired (2026-05-05)
 
 User directive: `solo` was a thin label over ambient with no real binding distinction, and `sdk-enterprise` had no dedicated SDK adapter — the `anthropic-sdk` / `openai-sdk` / `google-sdk` harness values rebound to the same `*-local` CLI subprocesses, so it was nominal. Catalogue is now 3 presets: `bagelcode-cross-3way` / `bagelcode-video-research` / `mock`. For "single-host" environments (Claude Max only), users should run without `--preset` (ambient — entry host follows).

@@ -23,7 +23,7 @@ import {
   makeLineSplitter,
   parseCodexStreamProgress,
   parseCodexStreamUsage,
-  resolvePrompt,
+  resolvePromptWithVideoRefs,
 } from './_shared.js';
 
 export class CodexLocalAdapter implements Adapter {
@@ -120,7 +120,7 @@ export class CodexLocalAdapter implements Adapter {
  * Backing: wiki/synthesis/bagelcode-scoring-ratchet-frontier-2026-05-02.md §7 P0-1.
  */
 export function buildCodexArgs(req: SpawnRequest): string[] {
-  const promptText = resolvePrompt(req);
+  const promptText = resolvePromptWithVideoRefs(req);
   const effortValue =
     req.effort === 'low'
       ? 'low'

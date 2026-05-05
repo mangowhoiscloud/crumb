@@ -1,10 +1,72 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  DEFAULT_SPAWN_PROMPT,
   makeLineSplitter,
   parseClaudeStreamProgress,
   parseCodexStreamProgress,
+  resolvePromptWithVideoRefs,
 } from './_shared.js';
+import type { SpawnRequest } from './types.js';
+
+// Minimal SpawnRequest factory for prompt tests — only the fields the
+// prompt resolver reads are populated.
+const baseReq = (overrides: Partial<SpawnRequest> = {}): SpawnRequest => ({
+  actor: 'researcher',
+  sessionId: 's1',
+  sessionDir: '/tmp/s1',
+  sandwichPath: '/tmp/s1/sandwich.md',
+  transcriptPath: '/tmp/s1/transcript.jsonl',
+  ...overrides,
+});
+
+describe('resolvePromptWithVideoRefs', () => {
+  it('returns the default kickoff prompt when neither prompt nor videoRefs are set', () => {
+    expect(resolvePromptWithVideoRefs(baseReq())).toBe(DEFAULT_SPAWN_PROMPT);
+  });
+
+  it('uses req.prompt when provided and skips the video block when no refs', () => {
+    expect(resolvePromptWithVideoRefs(baseReq({ prompt: 'do the thing' }))).toBe('do the thing');
+  });
+
+  it('appends a video_refs block when videoRefs[] is non-empty', () => {
+    const out = resolvePromptWithVideoRefs(
+      baseReq({
+        prompt: 'extract mechanics',
+        videoRefs: ['https://youtube.com/abc', 'https://youtube.com/def'],
+      }),
+    );
+    expect(out).toContain('extract mechanics');
+    expect(out).toContain('--- video_refs');
+    expect(out).toContain('1. https://youtube.com/abc');
+    expect(out).toContain('2. https://youtube.com/def');
+    expect(out).toContain('--- end video_refs ---');
+  });
+
+  it('drops empty / non-string entries from videoRefs before formatting', () => {
+    const out = resolvePromptWithVideoRefs(
+      baseReq({
+        prompt: 'p',
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        videoRefs: ['https://ok', '', null as any, 'https://also'],
+      }),
+    );
+    expect(out).toContain('1. https://ok');
+    expect(out).toContain('2. https://also');
+    expect(out).not.toMatch(/3\.\s*$/m);
+  });
+
+  it('omits the video block entirely when videoRefs is undefined', () => {
+    const out = resolvePromptWithVideoRefs(baseReq({ prompt: 'p' }));
+    expect(out).toBe('p');
+    expect(out).not.toContain('--- video_refs');
+  });
+
+  it('omits the video block when videoRefs[] is empty', () => {
+    const out = resolvePromptWithVideoRefs(baseReq({ prompt: 'p', videoRefs: [] }));
+    expect(out).toBe('p');
+  });
+});
 
 describe('makeLineSplitter', () => {
   it('yields complete lines and buffers partial trailing input', () => {

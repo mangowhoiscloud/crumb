@@ -1107,16 +1107,23 @@ describe('reducer', () => {
     });
   });
 
-  it('handoff.requested(to=researcher) with video_refs → spawn(researcher, gemini-local)', () => {
+  it('handoff.requested(to=researcher) with video_refs → spawn(researcher, gemini-local) carrying video_refs', () => {
     let s = initialState('sess-test');
     // Prime state via a goal event that carries video_refs.
     const goal = fixed({
       kind: 'goal',
       body: 'match-3 with reference videos',
-      data: { video_refs: ['https://www.youtube.com/watch?v=abc'] },
+      data: {
+        video_refs: ['https://www.youtube.com/watch?v=abc', 'https://www.youtube.com/shorts/xyz'],
+      },
     });
     s = reduce(s, goal).state;
     expect(s.goal_has_video_refs).toBe(true);
+    // PR-VideoFlow — actual URL list is preserved on state, not just the boolean.
+    expect(s.goal_video_refs).toEqual([
+      'https://www.youtube.com/watch?v=abc',
+      'https://www.youtube.com/shorts/xyz',
+    ]);
     const handoff = fixed({
       id: '01H0000000000000000000HND',
       from: 'planner-lead',
@@ -1124,11 +1131,49 @@ describe('reducer', () => {
       to: 'researcher',
     });
     const { effects } = reduce(s, handoff);
+    // PR-VideoFlow — spawn effect carries the URL list so the dispatcher
+    // can pass it to SpawnRequest.videoRefs and adapters can inline into
+    // the prompt body. Pre-fix the URLs were dropped between reducer and
+    // adapter; gemini-cli received only the sandwich + DEFAULT_SPAWN_PROMPT.
     expect(effects[0]).toMatchObject({
       type: 'spawn',
       actor: 'researcher',
       adapter: 'gemini-local',
+      video_refs: ['https://www.youtube.com/watch?v=abc', 'https://www.youtube.com/shorts/xyz'],
     });
+  });
+
+  it('handoff.requested(to=researcher) without video_refs → spawn omits video_refs (text-only path)', () => {
+    const s0 = initialState('sess-test');
+    expect(s0.goal_video_refs).toEqual([]);
+    expect(s0.goal_has_video_refs).toBe(false);
+    const handoff = fixed({
+      from: 'planner-lead',
+      kind: 'handoff.requested',
+      to: 'researcher',
+    });
+    const { effects } = reduce(s0, handoff);
+    const spawn = effects.find((e) => e.type === 'spawn');
+    expect(spawn).toMatchObject({
+      type: 'spawn',
+      actor: 'researcher',
+      adapter: 'claude-local',
+    });
+    // The undefined-then-spread preserves no key on the effect.
+    expect(spawn && 'video_refs' in spawn).toBe(false);
+  });
+
+  it('goal.data.video_refs filters non-string + empty entries before storing', () => {
+    const s0 = initialState('sess-test');
+    const goal = fixed({
+      kind: 'goal',
+      body: 'match-3',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      data: { video_refs: ['https://valid', '', null as any, 42 as any, 'https://also'] },
+    });
+    const { state } = reduce(s0, goal);
+    expect(state.goal_has_video_refs).toBe(true);
+    expect(state.goal_video_refs).toEqual(['https://valid', 'https://also']);
   });
 
   it('v0.4: handoff.requested(to=other) emits a note (no routing change)', () => {

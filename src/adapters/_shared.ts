@@ -39,6 +39,39 @@ export function resolvePrompt(req: SpawnRequest): string {
 }
 
 /**
+ * PR-VideoFlow — produce the prompt body the LLM sees. When `req.videoRefs`
+ * is non-empty, append a `--- video_refs ---` block listing each URL on
+ * its own line. The researcher sandwich (`agents/researcher.md`) reads
+ * this block via prompt body instead of relying on tool-use to pull
+ * `data.video_refs` out of `$CRUMB_TRANSCRIPT_PATH` — matches the gemini-cli
+ * subprocess pattern (no native multipart input) and keeps the URLs
+ * visible to claude-local / codex-local fallbacks too.
+ *
+ * The block format is intentionally simple (numbered list, one URL per
+ * line) so any LLM can parse it without tool-call. The header + footer
+ * markers let the sandwich's regex / structured-prompt rules find the
+ * block deterministically.
+ *
+ * Why concat into the prompt instead of a separate flag/file: each adapter
+ * has a different multipart story (gemini-cli has no native YouTube URL
+ * flag exposed in `-p` mode; claude-local / codex-local have none at all).
+ * Inline-in-prompt works for every binary CLI uniformly.
+ */
+export function resolvePromptWithVideoRefs(req: SpawnRequest): string {
+  const base = resolvePrompt(req);
+  const refs = (req.videoRefs ?? []).filter((s) => typeof s === 'string' && s.length > 0);
+  if (refs.length === 0) return base;
+  const lines = refs.map((r, i) => `${i + 1}. ${r}`);
+  return [
+    base,
+    '',
+    '--- video_refs (process each per agents/researcher.md §2 multi-modal extraction) ---',
+    ...lines,
+    '--- end video_refs ---',
+  ].join('\n');
+}
+
+/**
  * Build the env object passed to spawned subprocesses. Layers CRUMB_*
  * convention vars (transcript path / session id / session dir / actor) on
  * top of the parent process env. Identical across all 3 local adapters.

@@ -37,7 +37,7 @@ import {
   makeLineSplitter,
   parseClaudeStreamProgress,
   parseCodexStreamUsage,
-  resolvePrompt,
+  resolvePromptWithVideoRefs,
 } from './_shared.js';
 
 export class GeminiLocalAdapter implements Adapter {
@@ -56,9 +56,13 @@ export class GeminiLocalAdapter implements Adapter {
     // Gemini CLI flag set is still stabilizing (CLI convergence 2026-04).
     // Best-guess Anthropic-mirror flags; verify via `crumb doctor` if a real
     // run reports unknown-flag errors.
+    // PR-VideoFlow — for researcher spawns on a video session, the
+    // resolved prompt has a `--- video_refs ---` block appended so Gemini
+    // 3.1 Pro's native YouTube URL ingestion sees the URLs. Non-video
+    // spawns get the default prompt unchanged.
     const args = [
       '-p',
-      resolvePrompt(req),
+      resolvePromptWithVideoRefs(req),
       '--system-prompt',
       sandwich,
       '--add-dir',

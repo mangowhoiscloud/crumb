@@ -101,7 +101,18 @@ that demand 3D rendering, native engine features, server multiplayer, runtime
 network calls, or live-ops monetization are recorded separately under
 `mechanics_out_of_envelope` so the planner sees what was filtered and why.
 
-For each accepted video_ref, call the SDK with prompt structure:
+**How video_refs reach you (PR-VideoFlow).** The dispatcher inlines the
+URL list into your prompt body under a `--- video_refs (process each per
+agents/researcher.md §2 multi-modal extraction) ---` block, terminated
+by `--- end video_refs ---`. Parse those URLs first; do NOT depend on
+`cat $CRUMB_TRANSCRIPT_PATH` to find them (the prompt body is
+authoritative). When the block is absent, the goal carried no video_refs
+→ skip to step 3 (text-only research).
+
+For each accepted video_ref, run the multimodal extraction pass with this
+prompt structure (Gemini 3.1 Pro under gemini-cli does native YouTube URL
+ingestion; for local mp4 paths under `sessions/<id>/inbox/`, the URL is
+the path):
 
 ```
 Extract mechanics + timing from this gameplay clip. For each <mechanic>, return:
@@ -158,7 +169,7 @@ metadata:
   evidence_kind: video
 ```
 
-`metadata.cache_key` is the dedup key — replay reads the existing event verbatim, never re-calls the SDK.
+`metadata.cache_key` is the dedup key — replay reads the existing event verbatim, never re-invokes gemini-cli.
 
 ### 3. Synthesis
 
@@ -231,12 +242,12 @@ Emit `kind=handoff.requested(to=planner-lead)` with `payload={research_id: <step
 | Read | `wiki/`, `sessions/<id>/inbox/` (video files), `agents/specialists/game-design.md` |
 | Write | NONE — this actor only emits transcript events |
 | Edit | NONE |
-| Bash | **forbidden** — SDK adapter handles I/O |
+| Bash | **forbidden** — gemini-cli handles the network call |
 | Task / Agent | **forbidden** — single-stage owner principle, depth=1 |
 
 ## Don't
 
-- ❌ Re-call the SDK for a `video_ref` whose `cache_key` already exists in transcript — replay must hit cache
+- ❌ Re-invoke gemini-cli for a `video_ref` whose `cache_key` already exists in transcript — replay must hit cache
 - ❌ Emit `step.research` lessons without `evidence_refs` when `video_refs` were present (verifier's anti-deception D5 rule will force D5=0)
 - ❌ Reference proprietary monetization patterns (IAP, ads, live ops) — out of P0 scope
 - ❌ Output more than 5 reference games or 5 lessons (scope creep)
