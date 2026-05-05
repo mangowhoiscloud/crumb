@@ -56,6 +56,23 @@ const ALL_COMMANDS = [
   '/ask scorecard',
 ];
 
+// PR #236 — Slack-style @-mention autocomplete. Mirrors Crumb's 8 actors
+// (AGENTS.md §Actors invariant 9). Inbox parser at src/inbox/parser.ts
+// already routes `@<actor> <body>` → user.intervene with
+// data.target_actor=<actor>; this just surfaces the actor list to the
+// user as a dropdown like the existing `/` slash autocomplete. user / system
+// excluded from suggestions because users targeting themselves or the
+// dispatcher is a UX dead-end (parser still accepts them — kept for
+// hand-typed cases).
+const MENTIONABLE_ACTORS = [
+  'coordinator',
+  'planner-lead',
+  'researcher',
+  'builder',
+  'verifier',
+  'validator',
+];
+
 const HISTORY_CAP = 50;
 
 export function SlashBar() {
@@ -110,15 +127,24 @@ export function SlashBar() {
     setText((prev) => (prev ? `${prev} ${chip}` : chip));
   };
 
-  // v0.5 PR-Inbox-Console — `/`-prefix completion. Cursor / Claude Code
-  // REPL pattern: dropdown menu above the input shows live matches;
-  // `Tab` or `Enter` accepts the highlighted entry; ↑↓ navigates within
-  // the menu (history nav suppressed while menu open). Matches drawn
-  // from ALL_COMMANDS. Empty when input doesn't start with `/`.
+  // v0.5 PR-Inbox-Console — `/`-prefix completion. PR #236 — `@`-prefix
+  // autocomplete added (Slack-style agent picker). Both share the same
+  // dropdown UI + keyboard handlers. Mode determined by leading char.
   const [completionIdx, setCompletionIdx] = useState<number>(0);
-  const completions = text.startsWith('/')
-    ? ALL_COMMANDS.filter((c) => c.toLowerCase().startsWith(text.toLowerCase())).slice(0, 8)
-    : [];
+  let completionMode: 'slash' | 'mention' | null = null;
+  let completions: string[] = [];
+  if (text.startsWith('/')) {
+    completionMode = 'slash';
+    completions = ALL_COMMANDS.filter((c) =>
+      c.toLowerCase().startsWith(text.toLowerCase()),
+    ).slice(0, 8);
+  } else if (text.startsWith('@')) {
+    completionMode = 'mention';
+    const stem = text.slice(1).toLowerCase();
+    completions = MENTIONABLE_ACTORS.filter((a) => a.toLowerCase().startsWith(stem))
+      .map((a) => `@${a} `)
+      .slice(0, 8);
+  }
   // Reset selection cursor whenever the match list shrinks/grows so we
   // never index out of range. Was a setState-during-render bug pre-fix
   // (triggered React #310 — hook count mismatch under certain edit
@@ -149,7 +175,11 @@ export function SlashBar() {
       {completions.length > 0 && (
         <div
           role="listbox"
-          aria-label="Slash command suggestions"
+          aria-label={
+            completionMode === 'mention'
+              ? 'Actor mention suggestions'
+              : 'Slash command suggestions'
+          }
           style={{
             position: 'absolute',
             left: 'var(--space-3)',
@@ -240,11 +270,12 @@ export function SlashBar() {
             }
             if (menuOpen && e.key === 'Escape') {
               e.preventDefault();
-              // Snap input back to a non-`/` prefix so completions[]
-              // collapses to []; user keeps what they typed minus the
-              // leading slash. (Pressing Escape == "I don't want
-              // suggestions" — same convention as VS Code IntelliSense.)
-              setText((prev) => (prev.startsWith('/') ? prev.slice(1) : prev));
+              // Snap input back to a non-prefix so completions[] collapses
+              // to []. User keeps what they typed minus the leading sigil.
+              setText((prev) => {
+                if (prev.startsWith('/') || prev.startsWith('@')) return prev.slice(1);
+                return prev;
+              });
               setCompletionIdx(0);
               return;
             }
