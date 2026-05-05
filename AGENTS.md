@@ -103,13 +103,14 @@ Each entry imports / references this AGENTS.md and the matching `agents/*.md` sa
 
 | Preset | Binding | Use case |
 |---|---|---|
-| **(no preset)** ambient | Every actor follows the entry host | Simplest path — whatever you have authenticated |
+| **(no preset)** ambient | Every actor follows the entry host | Simplest path — whatever you have authenticated. Use this for "single host" environments (e.g. Claude Max only). |
 | **`bagelcode-cross-3way`** | builder=codex+gpt-5.5-codex / verifier=gemini-cli+gemini-3-1-pro / rest=ambient | 3-provider cross-assemble (Bagelcode mail's "Claude Code, Codex, Gemini CLI 등 동시 사용" — *use Claude Code, Codex, Gemini CLI etc. simultaneously*) |
+| **`bagelcode-video-research`** | researcher=gemini-cli+gemini-3-1-pro / rest=ambient | video evidence is the dominant input (gameplay clips → mechanic extraction); 1-provider + Gemini path for video-only |
 | **`mock`** | All actors = mock adapter, deterministic | CI / no auth / deterministic demo |
-| **`sdk-enterprise`** | API key direct (subscription bypass) | Production / ToS-safe / enterprise key holders |
-| **`solo`** | Single entry host, single model | Minimal-setup demo |
 
 Preset files live at `.crumb/presets/*.toml`. Run `crumb doctor` to see which presets your environment can actually run. **Cross-provider is not a separate flag — it is one preset's use-case label.**
+
+> PR-DropSoloSdk (2026-05-05) retired `solo` and `sdk-enterprise`. `solo` was a thin label over ambient with no real binding distinction — for "Claude only" environments, omit `--preset` and let the entry host follow. `sdk-enterprise` had no dedicated SDK adapter implementation (the `anthropic-sdk` / `openai-sdk` / `google-sdk` harness values rebound to the same `*-local` CLI subprocesses), so it was nominal — when real SDK adapters land, the preset can be reintroduced.
 
 ## Don't (universal — every host)
 
@@ -231,7 +232,7 @@ tail -f ~/.crumb/projects/<project-id>/sessions/<session-id>/transcript.jsonl | 
 - `protocol/schema.md`           — 1-page transcript spec for humans
 - `protocol/schemas/`            — JSON Schema files for the validator (35 kinds × 11 fields × scores D1-D6)
 - `.crumb/config.toml`           — Default actor binding (Paperclip-inspired BYO)
-- `.crumb/presets/*.toml`        — Named presets: `bagelcode-cross-3way`, `mock`, `sdk-enterprise`, `solo`
+- `.crumb/presets/*.toml`        — Named presets: `bagelcode-cross-3way`, `bagelcode-video-research`, `mock`
 - `.claude/skills/crumb/SKILL.md` — Claude Code natural-language entry (host harness skill)
 - `.codex/agents/crumb.toml`     — Codex CLI subagent definition + MCP server registration
 - `.gemini/extensions/crumb/`    — Gemini CLI extension (manifest + GEMINI.md + commands)
@@ -294,7 +295,7 @@ Every architecture decision in this repo is grounded in `wiki/`. Before changing
 
 ### Preset
 - [`.crumb/config.toml`](./.crumb/config.toml) — default actor binding
-- [`.crumb/presets/`](./.crumb/presets/) — `bagelcode-cross-3way` / `mock` / `sdk-enterprise` / `solo`
+- [`.crumb/presets/`](./.crumb/presets/) — `bagelcode-cross-3way` / `bagelcode-video-research` / `mock`
 - `.crumb/config.local.toml` (gitignored) — user-personal binding override
 
 ### Design rationale (wiki/, mango-wiki subset)

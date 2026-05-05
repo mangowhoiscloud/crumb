@@ -1481,9 +1481,9 @@ Usage:
                                           # auto-opens http://127.0.0.1:7321/ — Ctrl+C to stop
 
 Flags (run):
-  --preset <name>     load .crumb/presets/<name>.toml. e.g. bagelcode-cross-3way / mock /
-                      sdk-enterprise / solo. provider × harness × model 결정은 사용자 통제권.
-                      명시 없으면 ambient (entry host 따라감).
+  --preset <name>     load .crumb/presets/<name>.toml. e.g. bagelcode-cross-3way /
+                      bagelcode-video-research / mock. provider × harness × model
+                      결정은 사용자 통제권. 명시 없으면 ambient (entry host 따라감).
   --adapter <id>      force every actor to one adapter (override preset). claude-local /
                       codex-local / mock. 디버깅용.
   --bind <actor>=<harness>[:<model>]

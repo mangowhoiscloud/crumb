@@ -13,17 +13,13 @@ export interface ConfigRecommendation {
   alternatives: { preset: string; when: string }[];
 }
 
+// PR-DropSoloSdk: solo + sdk-enterprise presets retired. solo was a thin
+// label over ambient (no real binding distinction); sdk-enterprise had no
+// dedicated SDK adapter implementation (anthropic-sdk / openai-sdk /
+// google-sdk harness values just rebound to *-local CLI subprocesses).
+// Users who previously used `solo` should run without --preset (ambient
+// follows the entry host).
 const KEYWORDS: Array<{ patterns: RegExp[]; preset: string; reason: string }> = [
-  {
-    patterns: [/혼자/, /solo/i, /claude만/i, /max만/i, /최소.*셋업/, /가볍게/],
-    preset: 'solo',
-    reason: 'Anthropic Claude Max 만 활용. Codex/Gemini 미로그인 환경 안전.',
-  },
-  {
-    patterns: [/api.*key/i, /엔터프라이즈/, /enterprise/i, /production/i, /managed/i, /sdk/i],
-    preset: 'sdk-enterprise',
-    reason: 'Notion/Rakuten/Sentry production-grade. 3 vendor SDK 직접 호출 (API key 필요).',
-  },
   {
     patterns: [/mock/i, /테스트/, /ci/i, /demo/i, /오프라인/i, /도구.*없/, /미설치/],
     preset: 'mock',
@@ -33,6 +29,11 @@ const KEYWORDS: Array<{ patterns: RegExp[]; preset: string; reason: string }> = 
     patterns: [/cross/i, /3.*에이전트/, /codex.*gemini/i, /다양한/, /동시/, /협업/, /default/i],
     preset: 'bagelcode-cross-3way',
     reason: '메일 verbatim 정조준. builder=Codex / verifier=Gemini cross-vendor 협업.',
+  },
+  {
+    patterns: [/video/i, /youtube/i, /비디오/, /영상/, /multimodal/i, /멀티모달/],
+    preset: 'bagelcode-video-research',
+    reason: 'video evidence 가 dominant input. researcher 만 gemini-cli 로 명시 binding.',
   },
 ];
 
@@ -66,14 +67,12 @@ export function recommendPreset(
 
 function alternativeWhen(preset: string): string {
   switch (preset) {
-    case 'solo':
-      return 'Codex/Gemini 미로그인 시';
-    case 'sdk-enterprise':
-      return 'API key 보유 + production-grade 시연 시';
     case 'mock':
       return 'CI / deterministic demo / 어느 도구도 미설치 시';
     case 'bagelcode-cross-3way':
       return '3 에이전트 모두 사용 (default)';
+    case 'bagelcode-video-research':
+      return 'video evidence 가 핵심 input + 1-provider 환경';
     default:
       return '';
   }

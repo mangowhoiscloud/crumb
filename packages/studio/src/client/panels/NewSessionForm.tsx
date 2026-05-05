@@ -36,15 +36,13 @@ interface Preset {
   requires: string[];
 }
 
+// PR-DropSoloSdk: solo + sdk-enterprise retired. solo was a thin label
+// over ambient; sdk-enterprise had no dedicated SDK adapter
+// implementation. Users who previously used `solo` should run with
+// preset='' (ambient — follows the entry host).
 const PRESETS: Preset[] = [
   { id: '', label: 'ambient', description: 'follow the entry host', requires: [] },
   { id: 'mock', label: 'mock', description: 'deterministic, $0', requires: ['mock'] },
-  {
-    id: 'solo',
-    label: 'solo',
-    description: 'single host, single model',
-    requires: ['claude-local'],
-  },
   {
     id: 'bagelcode-cross-3way',
     label: 'cross-3way',
@@ -56,14 +54,10 @@ const PRESETS: Preset[] = [
     requires: ['claude-local', 'codex-local', 'gemini-cli-local'],
   },
   {
-    id: 'sdk-enterprise',
-    label: 'sdk-enterprise',
-    description: 'API key direct',
-    // sdk-enterprise drives anthropic/openai/google SDKs through the
-    // claude-local / codex-local / gemini-cli-local adapters with API-key
-    // auth. We gate on gemini-cli-local as the visible Gemini path; the
-    // SDK key probes (ANTHROPIC_API_KEY etc.) happen inside the adapter.
-    requires: ['gemini-cli-local'],
+    id: 'bagelcode-video-research',
+    label: 'video-research',
+    description: 'researcher=gemini-cli (Gemini 3.1 Pro), rest=ambient',
+    requires: ['claude-local', 'gemini-cli-local'],
   },
 ];
 

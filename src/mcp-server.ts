@@ -80,7 +80,7 @@ export function buildServer(root: string = process.cwd()): McpServer {
     {
       title: 'Recommend a Crumb preset',
       description:
-        'Recommend a Crumb preset (bagelcode-cross-3way / mock / sdk-enterprise / solo) based on the user\'s natural-language hint. Use when the user asks "preset 추천해줘", "추천", "어떤 셋업", "which preset", "suggest a config", "혼자 돌릴까", "Codex 같이 쓸까", or hints about installed tools / API keys / cross-provider intent. Crumb suggests only — the user picks; never forces a default.',
+        'Recommend a Crumb preset (bagelcode-cross-3way / bagelcode-video-research / mock) based on the user\'s natural-language hint. Use when the user asks "preset 추천해줘", "추천", "어떤 셋업", "which preset", "suggest a config", "Codex 같이 쓸까", or hints about installed tools / API keys / cross-provider intent. Crumb suggests only — the user picks; never forces a default.',
       inputSchema: {
         intent: z
           .string()

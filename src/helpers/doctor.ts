@@ -272,6 +272,10 @@ export async function runDoctor(): Promise<DoctorReport> {
   const codexOk = hosts[1].status === 'OK';
   const geminiOk = hosts[2].status === 'OK';
 
+  // PR-DropSoloSdk: solo retired (was ambient + claude binary requires).
+  // For "Claude only" environments, run without --preset (ambient follows
+  // the Claude Code entry host). sdk-enterprise also retired pending real
+  // SDK adapter implementation.
   const recommended_presets = [
     {
       preset: 'bagelcode-cross-3way',
@@ -282,9 +286,12 @@ export async function runDoctor(): Promise<DoctorReport> {
           : '❌ 일부 host 미로그인 — builder/verifier spawn 실패 risk',
     },
     {
-      preset: 'solo',
-      viable: claudeOk,
-      reason: claudeOk ? '✅ Claude 만 로그인 — 단일 host 모드 안전.' : '❌ Claude 도 미설치',
+      preset: 'bagelcode-video-research',
+      viable: claudeOk && geminiOk,
+      reason:
+        claudeOk && geminiOk
+          ? '✅ video evidence 모드 — researcher 만 gemini-cli, 나머지 ambient.'
+          : '❌ Claude 또는 Gemini 미로그인',
     },
     {
       preset: 'mock',

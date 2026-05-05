@@ -113,7 +113,7 @@ gemini login           # Google Gemini Advanced
 # 임의 작업 디렉터리에서 프로젝트 pin + 실행:
 mkdir -p ~/projects/match3 && cd ~/projects/match3
 npx --prefix /path/to/crumb crumb init --pin --label "match3"
-npx --prefix /path/to/crumb crumb run --goal "60-second match-3 with combo bonus" --preset solo
+npx --prefix /path/to/crumb crumb run --goal "60-second match-3 with combo bonus"
 
 # 결과 promote + checkable 폴더로 export:
 npx --prefix /path/to/crumb crumb release <session-ulid> --as v1 --label "demo"
@@ -274,13 +274,14 @@ actor 별 `(harness × provider × model)` 결정은 **사용자가** 선택. Cr
 
 | Preset | Binding | 사용 사례 |
 |---|---|---|
-| **(no preset)** ambient | 모든 actor 가 entry host 따라감 (e.g. claude-code + claude-opus-4-7) | 가장 단순 — 인증된 환경 그대로 |
+| **(no preset)** ambient | 모든 actor 가 entry host 따라감 (e.g. claude-code + claude-opus-4-7) | 가장 단순 — 인증된 환경 그대로. Claude Max 만 가진 환경도 여기 해당. |
 | **`bagelcode-cross-3way`** | builder=codex+gpt-5.5-codex / verifier=gemini-cli+gemini-3-1-pro / 나머지 ambient | 3-provider cross-assemble — Claude Code / Codex / Gemini CLI 동시 사용 시나리오 |
+| **`bagelcode-video-research`** | researcher=gemini-cli+gemini-3-1-pro / 나머지 ambient | gameplay 비디오가 핵심 input — researcher 만 Gemini 로 명시 binding, 나머지는 entry host |
 | **`mock`** | 모든 actor = mock adapter | CI / 인증 없음 / 결정론 데모 |
-| **`sdk-enterprise`** | API key 직접 (subscription 우회) | Production / ToS 안전 (Anthropic 3rd-party OAuth 차단 회피) |
-| **`solo`** | 단일 entry host + 단일 model | 최소 셋업 데모 |
 
 Preset 파일: `.crumb/presets/*.toml`. **Cross-provider 는 별도 flag 가 아닌 preset 의 한 사용 사례**.
+
+> PR-DropSoloSdk (2026-05-05) 로 `solo` 와 `sdk-enterprise` preset 을 제거. `solo` 는 ambient 와 binding 차이가 없는 라벨이었고, `sdk-enterprise` 는 별도 SDK 어댑터 구현 없이 `*-local` CLI subprocess 로 떨어지는 명목적 preset 이었음. 향후 진짜 SDK 어댑터 구현되면 `sdk-enterprise` 재도입 가능.
 
 ## Frontier 레퍼런스
 
@@ -458,7 +459,7 @@ git add .crumb/project.toml && git commit -m "chore: pin project id"
 - [protocol/schema.md](./protocol/schema.md) — 1-page transcript spec
 - [protocol/schemas/message.schema.json](./protocol/schemas/message.schema.json) — JSON Schema (draft 2020-12)
 - [.claude/skills/crumb/SKILL.md](./.claude/skills/crumb/SKILL.md) — Claude Code host harness 진입점
-- [.crumb/presets/](./.crumb/presets/) — `bagelcode-cross-3way` / `mock` / `sdk-enterprise` / `solo`
+- [.crumb/presets/](./.crumb/presets/) — `bagelcode-cross-3way` / `bagelcode-video-research` / `mock`
 - [wiki/](./wiki/) — 설계 rationale (mango-wiki subset, 35 page)
   - [bagelcode-system-architecture-v0.1.md](./wiki/concepts/bagelcode-system-architecture-v0.1.md) — ★ canonical v0.1 시스템 구조
   - [bagelcode-host-harness-decision.md](./wiki/synthesis/bagelcode-host-harness-decision.md) — Hybrid (Skill + headless CLI) lock
