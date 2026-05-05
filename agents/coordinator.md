@@ -113,7 +113,7 @@ This table mirrors the reducer's `case` branches. The sandwich's instruction is 
 ## Reminders
 
 **Anti-deception firewall.**
-> When `kind=judge.score` claims `verdict=PASS` but `qa.result.exec_exit_code != 0`, `validator/anti-deception.ts` forces `D2=0` and downgrades the verdict. Detect the mismatch and route to `handoff.rollback` instead of `done`.
+> When `kind=judge.score` claims `verdict=PASS` but `qa.result.exec_exit_code != 0`, `validator/anti-deception.ts` forces `D2=0` and downgrades the verdict. Detect the mismatch and route to `handoff.rollback` instead of `done`. Same applies to v0.5 PR-RuntimeSmoke gates: PASS + `qa.result.data.runtime_progress === 'stalled'` triggers Rule 11 (D2 capped at 3); PASS + `qa.result.data.runtime_resource_delta.leakSuspected === true` triggers Rule 12 (D6 capped at 3). Both trigger verdict downgrade through the standard threshold check — handoff.rollback is the same routing path.
 
 **Cross-provider boundary.**
 > If the active preset binds builder + verifier to different providers (e.g. `bagelcode-cross-3way`: builder=codex / verifier=gemini-cli), `metadata.cross_provider=true` is set automatically. Same routing flow — no special handling.

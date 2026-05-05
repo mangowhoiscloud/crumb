@@ -1,0 +1,12 @@
+# Generated files — do NOT format. See scripts/generate-zod-envelope.mjs
+# for the source-of-truth + drift check (npm run zod:check-envelope).
+src/protocol/zod/envelope-generated.ts
+
+# Built artifacts
+dist/
+packages/*/dist/
+node_modules/
+sessions/
+
+# Studio bundle output
+packages/studio/dist/

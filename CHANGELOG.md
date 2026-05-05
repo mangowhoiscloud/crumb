@@ -4,6 +4,66 @@ All notable changes to Crumb are documented here. Format: [Keep a Changelog 1.1.
 
 ## [Unreleased]
 
+### Added — v0.5 PR-Zod hybrid data-schema layer + 12 kind binding contracts (2026-05-05)
+
+Closes the prose ↔ types ↔ ajv 3-way drift gap. ajv stays the single SoT for the transcript ENVELOPE (35 kind × 11 field × 8 actor — architecture invariant #1); Zod is added as a SECOND LAYER for INTERIOR `event.data` payloads. `agents/{planner-lead, builder, verifier}.md` now reference `src/protocol/zod/data-schemas.ts#XSchema` instead of describing the binding shape in prose.
+
+- **12 binding schemas** under `src/protocol/zod/data-schemas.ts` — Controls, ACPredicate, ACResult, RuntimeResourceDelta, PersistenceCheck, ScoreDimension, Scores, SpecEventData, SpecUpdateData, BuildEventData, QaResultData, HandoffRequestedData + ArtifactCreated, StepResearch, StepResearchVideo, StepJudge, VerifyResult, HandoffRollback, UserIntervene.
+- **CLI firewall integration** — `applyEventFirewall` runs `validateEventData` + `validateScores` after ajv envelope. Soft-fail by default (audit log only); `CRUMB_DATA_STRICT=1` flips to hard reject.
+- **Reducer integration** — `case 'spec'` + `case 'build'` `Record<string, unknown>` casts replaced with `Schema.safeParse()`. `task_ledger.controls` overrides Zod-validated.
+- **Anti-deception alignment** — `QaResultLike` mirrors PR-RuntimeSmoke's `runtime_progress` + `runtime_resource_delta`; documented as schema-mirror.
+- **json-schema-to-zod codegen** — `npm run zod:gen-envelope` emits `envelope-generated.ts` mirror of message.schema.json (Zod v3 target). `npm run zod:check-envelope` verifies sync; drift fails CI.
+- **Replay Zod check** — `crumb replay --zod` surfaces interior data-payload drift in historical transcripts; `--zod-strict` exits 1 on any finding.
+- **20 schema unit tests** under `src/protocol/zod/data-schemas.test.ts` — pins each schema's required/forbidden shapes.
+- **Wiki page** — `wiki/synthesis/bagelcode-pr-zod-data-schema-2026-05-05.md` documents version + timing + goals + tradeoffs + frontier references (claude-code / kiki-appmaker / paperclip / hermes-agent patterns adapted).
+
+Frontier alignment: paperclip's "packages/shared types are authority" + claude-code's `DANGEROUS_uncachedSystemPromptSection(reason)` cache-section discipline + kiki-appmaker's Karpathy P1 (constraints first) + hermes-agent's single-source command registry. Net dep cost: 0 (zod was already transitive via mcp-server).
+
+### Added — v0.5 PR-IframeSandbox — Studio output preview defenses (2026-05-05)
+
+01KQS37Z capybara surfaced the failure mode where a leaky game (per-event ParticleEmitterManager + delayedCall queue) consumed enough memory to make the parent Studio sluggish. Three independent client-side defenses in `packages/studio/src/client/panels/Output.tsx`:
+
+- **`credentialless` attribute** — opaque storage partition on Chrome 110+ (no-op on other browsers); prevents iframe ↔ Studio storage cross-pollution.
+- **Lazy load** — iframe `src` populated 250 ms after panel open so opening Output doesn't block the main UI thread.
+- **Manual unload + 2-min memory pressure advisory** — `⊘ unload` button sets `iframe.src='about:blank'` to release the renderer. After 2 min of preview, an inline advisory appears suggesting unload if Studio feels slow. Reload restores.
+
+Stronger defenses (separate-port game-artifact server + COOP/COEP headers) deferred to a future architectural PR.
+
+### Added — v0.5 PR-RuntimeSmoke Stage 3 + anti-deception Rules 11/12 (2026-05-05)
+
+Closes the "code compiles + scene boots + qa says PASS but the game doesn't actually progress under input" failure mode caught in 01KQS37Z capybara session (additive `body.setGravityY` + `world.gravity.y` halved effective jump → unjumpable obstacles, while `runtime_resource_delta.leakSuspected=true` flagged JuiceManager + emitDust accumulating).
+
+- **`qa-check-playwright.ts` Stage 3** — after `SYS.RUNNING` succeeds, synthesize `controls.start[]` keypresses for 3 s at 150 ms cadence; sample scene before/after for `cameras.scrollX/Y`, `player.x/y`, `scoreManager.distance|score`, `tweens.getAllTweens().length`, `children.length`. Outputs `runtime_progress: 'ok'|'stalled'|'skipped'` + `runtime_resource_delta: {displayListDelta, tweenDelta, leakSuspected}`.
+- **Anti-deception Rule 11** (`runtime_stalled_under_input`) — `verdict=PASS` + `runtime_progress='stalled'` → cap D2 at 3.
+- **Anti-deception Rule 12** (`runtime_resource_leak_suspected`) — `verdict=PASS` + `leakSuspected=true` → cap D6 at 3.
+- **Strict gate (`CRUMB_QA_RUNTIME_STRICT=1`)** — flips above to `exec_exit_code=1` (hard fail). Default off; informational only until calibrated.
+- **Threshold calibration** — `displayList +>100` OR `tween +>50` over 3 s = leak. Sized against capybara per-emission ParticleEmitterManager + camera.lean tween cascade (~20 leaks over 3 s → 2× safety margin).
+
+### Added — v0.5 PR-Build-Controls — builder echoes wired keymap, reducer overrides spec controls (2026-05-04)
+
+The 01KQS37Z capybara session caught planner saying `controls.start: ["Space"]` while builder wired `keydown-ArrowUp` only. qa-check synthesized "Space", listener never fired, effective input force = 0. PR-Controls had set the spec-side intent contract; PR-Build-Controls closes the loop:
+
+- **builder.md §Synth** — `data.controls` is now BINDING; builder echoes the actually-wired key list.
+- **Reducer `case 'build'`** — captures `event.data.controls` and OVERWRITES `task_ledger.controls` (build wins over spec). qa-check Stage 2 fallback + Stage 3 stress synthesize against builder-truth.
+- **planner-lead.md §controls** — clarifies "INTENT vs WIRED" responsibility split.
+- **game-design.md §4.5 + new §4.7** — "Builder echo rule" + Phaser cleanup invariants (delayedCall / particle reuse / listener removal / additive gravity pitfalls).
+
+### Fixed — codex-local missing `--json` flag broke Studio live-progress for OpenAI builders (2026-05-05)
+
+`codex exec` defaults to plain-text stdout; `parseCodexStreamProgress` found no JSONL events, so the studio swimlane / waterfall / cost strip stayed dark for codex builders until spawn close. Added `--json` (verified via `codex exec --help`) — codex now emits JSONL events end-to-end, including the final `usage` event that feeds `metadata.{tokens_in/out, cost_usd}`. `buildCodexArgs` test asserts updated (modelIdx 5→6).
+
+### Changed — sandwich audit-driven prune across 5 actors + 2 skills (2026-05-05)
+
+Cross-checked against frontier prompt patterns from `claude-code` (system-prompt section caching), `kiki-appmaker` (Karpathy P1-P5), `paperclip` (BYO single SoT), `hermes-agent` (command registry). Concrete edits:
+
+- **`agents/builder.md`** — 4 Phaser-leak DON'T entries collapsed under one "scene-lifecycle leaks" principle with 4 sub-bullets (additive gravity / per-event particles / unmanaged delayedCall / orphan listeners). Reminder section 4 → 2 (Iron Law + token budget). MenuScene `controls.start: []` empty-case clarified.
+- **`agents/verifier.md`** — Critical constraints DON'T block hoisted to top (Karpathy P1 inversion). Verbose Rule 1/2/7/9/10/11/12 prose collapsed into 1 reference table (Rule # / Trigger / Effect / Source).
+- **`agents/planner-lead.md`** — Reminder section 5 → 3; binding shape now points to Zod schema file.
+- **`agents/coordinator.md`** — Anti-deception firewall reminder extended to Rule 11/12.
+- **`agents/_event-protocol.md`** — sample event uses `to=builder` (was: retired `engineering-lead`).
+- **`skills/tdd-iron-law.md`** — frontmatter + body updated v0.1 single-file → v0.5 multi-file PWA.
+- **`skills/verification-before-completion.md`** — pre-PASS gate 5-check → 7-check (added runtime_progress, leakSuspected).
+
 ### Added — v0.5 React studio port for cross-provider info parity + inbox Q&A console (PR #215, 2026-05-04)
 
 Surfaces in the React studio everything PR #214 landed on the backend: the 3-tier ack model, expired-credential modal, layered cost strip on Waterfall, custom binding overlay in NewSessionForm. v0.5 design goal — "answer at the question, no panel switching" — now visible end-to-end.

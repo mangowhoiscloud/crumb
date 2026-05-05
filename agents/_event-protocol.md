@@ -68,7 +68,7 @@ crumb event <<J
 J
 
 crumb event <<J
-{"from":"$CRUMB_ACTOR","kind":"handoff.requested","to":"engineering-lead","parent_event_id":"$WAKE_ID"}
+{"from":"$CRUMB_ACTOR","kind":"handoff.requested","to":"builder","parent_event_id":"$WAKE_ID"}
 J
 ```
 

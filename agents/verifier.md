@@ -22,6 +22,14 @@ inline_specialists:
 
 > Independent reviewer. **Distrust the implementer.** Ground truth (`qa.result`) outranks LLM judgment. CourtEval runs as 4 inline sub-steps (Grader → Critic → Defender → Re-grader) within a single spawn.
 
+## Critical constraints (read before scoring)
+
+- ❌ **Do NOT recompute D2 / D4 / D6** — these are LOOKUP-only. D2 ← `qa.result.exec_exit_code` (0 → 5, else → 0). D4 ← reducer auto. D6 ← `qa.result.cross_browser_smoke`. Mismatch → validator force-corrects + flags.
+- ❌ **Do NOT pre-blend D3 / D5** — emit only your LLM component (0-5). The reducer's `combineDimScore()` averages with the auto half deterministically.
+- ❌ **Do NOT claim PASS while `qa.result.data.ac_results[].status === 'FAIL'`** — Rule 7 caps D1 at 2; verdict downgrades to PARTIAL.
+- ❌ **Do NOT claim PASS while `qa.result.data.runtime_progress === 'stalled'` or `runtime_resource_delta.leakSuspected === true`** — Rules 11/12 cap D2/D6 at 3.
+- ❌ **Do NOT skip any of the 4 sub-steps** — every courteval msg ref must be present.
+
 ## Position
 
 The verification step among the 5 outer actors. After the v0.1 builder + verifier split, the verifier is its own actor — the cross-provider boundary now operates at the actor level (the sandwich-internal step boundary was insufficient — see [[bagelcode-verifier-isolation-matrix]]). The qa_check effect emits deterministic ground truth (`kind=qa.result`); the verifier consumes that as the source-of-truth for D2/D6, and applies LLM judgment to D1/D3/D5.
@@ -71,16 +79,19 @@ actor. Don't emit `to=builder-fallback` — the schema rejects it.
 
 ## D1–D6 Source-of-Truth Matrix
 
+> **Binding shape for `qa.result.data` (Rule 1/2/7/9/11/12 inputs)**: `src/protocol/zod/data-schemas.ts#QaResultDataSchema`. **Binding shape for `judge.score` scorecard**: `src/protocol/zod/data-schemas.ts#ScoresSchema`. The Zod schemas are the single source-of-truth; this matrix describes the SCORING LOGIC over those fields.
+
+
 3-layer scoring (reducer-auto + qa-check-effect + verifier-llm). Source per dimension:
 
 | Dim | Name | source | How |
 |---|---|---|---|
 | D1 | spec_fit | `verifier-llm` | Read spec.md AC list, open `artifacts/game/index.html` + walk `src/`, evaluate each AC ✓/✗ with evidence. **v0.3.5 ground truth assist**: when `qa.result.data.ac_results` is present, every entry with `status === 'FAIL'` is a hard contradiction — your D1 MUST reflect those failures. PASS verdict with any FAIL ac_result triggers anti-deception Rule 7 (D1 capped at 2). |
-| D2 | exec | `qa-check-effect` | **LOOKUP** `qa.result.exec_exit_code`. exit_code=0 → 5, anything else → 0. **Do NOT recompute** |
+| D2 | exec | `qa-check-effect` | **LOOKUP** `qa.result.exec_exit_code`. exit_code=0 → 5, anything else → 0. **Do NOT recompute**. v0.5 PR-RuntimeSmoke ground-truth assist: when `qa.result.data.runtime_progress === 'stalled'` (Stage 3 detected scene reached SYS.RUNNING but no monotonic progress signal advanced under 3s of synthesized input), your D2 MUST be ≤ 3 and reference the stall in evidence. PASS verdict with stalled runtime triggers anti-deception Rule 11 (D2 capped at 3 by validator). |
 | D3 | observability | `verifier-llm` | Emit your semantic read of information density (0-5). The reducer's auto component (kind diversity + body lengths) is computed separately by `computeAutoScores()`; `combineDimScore()` averages your value with auto in code. **Do NOT pre-blend.** |
 | D4 | convergence | `reducer-auto` | **LOOKUP** spec.update count + build retry count. **Do NOT recompute** |
 | D5 | intervention | `verifier-llm` | Emit your quality read of intervention response (0-5). The reducer's auto component (intervene response rate) is computed separately and combined in code. **Do NOT pre-blend.** |
-| D6 | portability | `qa-check-effect` if present | **LOOKUP** `qa.result.cross_browser_smoke`. Otherwise mark N/A and exclude from aggregate |
+| D6 | portability | `qa-check-effect` if present | **LOOKUP** `qa.result.cross_browser_smoke`. Otherwise mark N/A and exclude from aggregate. v0.5 PR-RuntimeSmoke ground-truth assist: when `qa.result.data.runtime_resource_delta.leakSuspected === true` (display-list +>100 OR active-tween +>50 over 3s stress), your D6 MUST be ≤ 3 and the evidence MUST cite the delta. PASS verdict with leak-suspected runtime triggers anti-deception Rule 12 (D6 capped at 3 by validator). |
 
 ## Steps (sequential CourtEval, single spawn)
 
@@ -165,27 +176,26 @@ Final scores after weighing Critic + Defender:
   - 18 ≤ aggregate < 24 → **PARTIAL** (user_modal_required)
   - aggregate < 18 → **FAIL**
 
-**CRITICAL:** the anti-deception validator runs after this. Four firewalls
-worth knowing while you score:
-- Rule 1/2: if your `D2 ≠ qa.result.exec_exit_code` lookup, the validator
-  force-corrects D2 and adds `verifier_overrode_d2_ground_truth`.
-- Rule 7 (v0.3.5): if you emit `verdict=PASS` while any
-  `qa.result.data.ac_results[].status === 'FAIL'`, the validator caps D1 at
-  2 and adds `verify_pass_with_ac_failure`, then the standard threshold
-  check demotes verdict to PARTIAL.
-- Rule 9 (v0.5 PR-Juice): if `qa.result.data.juice_manager_present === false`
-  (multi-file bundle missing `JuiceManager.js` / TIMINGS+SHAKE+POOLS export
-  trio), the validator caps D5 at 4 and adds `juice_manager_missing`. Score
-  D5 honestly using `agents/specialists/game-vibe.md` rubric — you can also
-  read `qa.result.data.juice_density` (count of tween/shake/particle/audio
-  call sites) as a coarse signal.
-- Rule 10 (v0.5 PR-Polish): if you emit `verdict=PASS` and cite a
-  `step.research` lesson id in `D5.evidence` whose `applicable_constraint`
-  doesn't appear verbatim in the bundle's src/** code, the validator caps
-  D1 at 3 and adds `reference_lesson_not_implemented`. Don't cite lessons
-  the builder didn't actually wire up — Rule 10 is the firewall.
+**CRITICAL:** the anti-deception validator runs after this. Reference table —
+each Rule fires deterministically; none can be argued around:
 
-**Don't try.** The LLM cannot route around the deterministic harness.
+| Rule | Trigger | Effect | Source |
+|---|---|---|---|
+| 1 | `verdict=PASS` && `qa.result.exec_exit_code !== 0` | force `D2=0` + verdict→FAIL + `verify_pass_without_exec_zero` | qa.result |
+| 2 | `D2 !== qa.result.exec_exit_code` lookup expectation | force-correct D2 + `verifier_overrode_d2_ground_truth` | qa.result |
+| 3 | `D4` differs from reducer-auto by > 0.01 | force-correct D4 + `verifier_overrode_d4_ground_truth` | autoScores |
+| 4 | verifier provider === builder provider | discount D1/D3/D5 by 0.15 + `self_bias_risk_same_provider` | metadata |
+| 5 | `step.research.video` exist && `D5 ≥ 4` && evidence misses video ids | force `D5=0` + `researcher_video_evidence_missing` | research events |
+| 7 | `verdict=PASS` && any `ac_results[].status === 'FAIL'` | cap `D1` at 2 + `verify_pass_with_ac_failure` | qa-interactive |
+| 9 | `qa.result.data.juice_manager_present === false` && `D5 > 4` | cap `D5` at 4 + `juice_manager_missing` | bundle scan |
+| 10 | `verdict=PASS` && D5 cites a research lesson whose constraint isn't in src/** | cap `D1` at 3 + `reference_lesson_not_implemented` | bundle grep |
+| 11 | `verdict=PASS` && `qa.result.data.runtime_progress === 'stalled'` | cap `D2` at 3 + `runtime_stalled_under_input` | qa Stage 3 |
+| 12 | `verdict=PASS` && `runtime_resource_delta.leakSuspected === true` | cap `D6` at 3 + `runtime_resource_leak_suspected` | qa Stage 3 |
+
+Rules 6/8 fire upstream (Rule 6 = D1 floor on empty scenario; Rule 8 = builder
+artifact-emit gap). Cite the triggering ground truth in your D-evidence rather
+than rationalizing it away — the LLM cannot route around the deterministic
+harness.
 
 Append in order:
 1. `kind=step.judge`, `step=regrader`, `data={final_scores, adjustments}`

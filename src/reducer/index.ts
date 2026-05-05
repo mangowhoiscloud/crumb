@@ -6,12 +6,15 @@
  * Routing rules mirror agents/coordinator.md §routing-rules.
  */
 
+import { z } from 'zod';
+
 import type { Actor, Message, Scores, Verdict } from '../protocol/types.js';
 import type { CrumbState } from '../state/types.js';
 import { isGenreProfile, isPersistenceProfile } from '../state/types.js';
 import type { Effect } from '../effects/types.js';
 import { checkAntiDeception } from '../validator/anti-deception.js';
 import { buildAskResponseDraft } from '../helpers/ask-formatter.js';
+import { ACPredicateSchema, ControlsSchema } from '../protocol/zod/index.js';
 
 const STUCK_THRESHOLD = 5;
 const ADAPTIVE_STOP_VARIANCE = 1.0;
@@ -225,47 +228,35 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
       }
       // v0.5 PR-Controls — capture spec.data.controls so qa-check's Stage-2
       // fallback can synthesize keypresses (or canvas click) when the first
-      // scene is a MenuScene blocked on user input. See
-      // agents/specialists/game-design.md §4.5.
-      const ctlRaw = (event.data as Record<string, unknown> | undefined)?.controls;
-      if (ctlRaw && typeof ctlRaw === 'object' && !Array.isArray(ctlRaw)) {
-        const ctl = ctlRaw as { start?: unknown; pointer_fallback?: unknown };
-        const startArr = Array.isArray(ctl.start)
-          ? ctl.start.filter((k): k is string => typeof k === 'string' && k.length > 0)
-          : [];
-        const pointerFallback = ctl.pointer_fallback === true;
+      // scene is a MenuScene blocked on user input.
+      // see: agents/specialists/game-design.md §4.5,
+      //      src/protocol/zod/data-schemas.ts#ControlsSchema
+      const ctlParsed = ControlsSchema.safeParse(
+        (event.data as Record<string, unknown> | undefined)?.controls,
+      );
+      if (ctlParsed.success) {
+        const startArr = ctlParsed.data.start.filter((k) => k.length > 0);
+        const pointerFallback = ctlParsed.data.pointer_fallback === true;
         next.task_ledger.controls = {
           ...(startArr.length > 0 ? { start: startArr } : {}),
           ...(pointerFallback ? { pointer_fallback: true } : {}),
         };
       }
       // v0.3.5 — capture deterministic AC predicates if planner-lead compiled any.
-      // See agents/specialists/game-design.md §AC-Predicate-Compile.
-      const predicates = event.data?.ac_predicates;
-      if (Array.isArray(predicates)) {
-        next.task_ledger.ac_predicates = predicates
-          .filter(
-            (
-              p,
-            ): p is { id: string; intent: string; predicate_js: string } & Record<
-              string,
-              unknown
-            > =>
-              typeof p === 'object' &&
-              p !== null &&
-              typeof (p as Record<string, unknown>).id === 'string' &&
-              typeof (p as Record<string, unknown>).intent === 'string' &&
-              typeof (p as Record<string, unknown>).predicate_js === 'string',
-          )
-          .map((p) => ({
+      // see: agents/specialists/game-design.md §AC-Predicate-Compile,
+      //      src/protocol/zod/data-schemas.ts#ACPredicateSchema
+      const predicatesRaw = event.data?.ac_predicates;
+      if (Array.isArray(predicatesRaw)) {
+        next.task_ledger.ac_predicates = predicatesRaw
+          .map((p) => ACPredicateSchema.safeParse(p))
+          .filter((r): r is z.SafeParseSuccess<z.infer<typeof ACPredicateSchema>> => r.success)
+          .map(({ data: p }) => ({
             id: p.id,
             intent: p.intent,
             predicate_js: p.predicate_js,
-            ...(typeof p.action_js === 'string' || p.action_js === null
-              ? { action_js: p.action_js as string | null }
-              : {}),
-            ...(typeof p.wait_ms === 'number' ? { wait_ms: p.wait_ms } : {}),
-            ...(typeof p.timeout_ms === 'number' ? { timeout_ms: p.timeout_ms } : {}),
+            ...(p.action_js !== undefined ? { action_js: p.action_js } : {}),
+            ...(p.wait_ms !== undefined ? { wait_ms: p.wait_ms } : {}),
+            ...(p.timeout_ms !== undefined ? { timeout_ms: p.timeout_ms } : {}),
           }));
       }
       // v0.2.0 budget cap: respec_count > RESPEC_MAX → done(too_many_respec).
@@ -320,6 +311,26 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
       // Stash the builder's provider so anti-deception Rule 4 (self-bias risk)
       // can compare it against the verifier's provider on judge.score events.
       next.last_builder_provider = event.metadata?.provider ?? null;
+      // v0.5 PR-Build-Controls — builder MAY echo `data.controls` to override
+      // the spec-stage controls captured earlier. Builder is the source-of-
+      // truth for the actual wired keymap because the planner only states
+      // intent ("Space starts the run"); only the builder knows what it
+      // actually wired up. Without this echo, qa-check synthesizes the
+      // planner's keys against builder's listeners → silent input drop
+      // (regression: 01KQS37Z capybara — planner said "Space" but builder
+      // wired "ArrowUp"; effective jump force = 0).
+      // see: src/protocol/zod/data-schemas.ts#BuildEventDataSchema (controls echo).
+      const buildCtlParsed = ControlsSchema.safeParse(
+        (event.data as Record<string, unknown> | undefined)?.controls,
+      );
+      if (buildCtlParsed.success) {
+        const startArr = buildCtlParsed.data.start.filter((k) => k.length > 0);
+        const pointerFallback = buildCtlParsed.data.pointer_fallback === true;
+        next.task_ledger.controls = {
+          ...(startArr.length > 0 ? { start: startArr } : {}),
+          ...(pointerFallback ? { pointer_fallback: true } : {}),
+        };
+      }
       effects.push({
         type: 'qa_check',
         artifact: artifactPath,

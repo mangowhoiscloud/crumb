@@ -2,6 +2,7 @@
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "ignoreExportsUsedInFile": true,
   "ignoreWorkspaces": ["packages/studio"],
+  "ignore": ["src/protocol/zod/envelope-generated.ts"],
   "workspaces": {
     ".": {
       "entry": ["src/cli.ts", "src/mcp-server.ts", "src/**/*.test.ts"],

@@ -577,6 +577,56 @@ screens. If even the fallback fails, qa.result records
 `first_interaction='fail_after_input_synthesis'` and verifier still cites
 boot regression.
 
+**Builder echo rule (v0.5 PR-Build-Controls, BINDING).** The planner emits
+`spec.data.controls` as INTENT; the builder MUST echo `data.controls` on
+`kind=build` with the keys ACTUALLY wired (`Phaser.Input.Keyboard.KeyCodes`
+form — `"Space"`, `"ArrowUp"`, `"W"`, etc.). The reducer overwrites
+`task_ledger.controls` with the build-stage values, so qa-check synthesizes
+what the builder wired, not what the planner specified. The two diverge
+when the builder substitutes keys silently — every regression of this kind
+caught in 01KQS37Z (planner: `"Space"` / builder wired: `"ArrowUp"`) made
+the deterministic gate appear to PASS while real input never reached the
+scene. **Single source of truth for runtime input = builder echo, not
+spec intent.** If the builder echo is missing, qa-check falls back to
+spec.controls (legacy behavior).
+
+## §4.7 Phaser cleanup invariants (v0.5 PR-Stability, BINDING)
+
+Every Scene the builder writes MUST satisfy three cleanup contracts. Verifier
+treats violations as D6 portability deductions; runtime smoke (qa-check
+Playwright stage) detects accumulated leak via heap delta over 30s+
+of synthesized input.
+
+**(a) `delayedCall` cleanup.** Phaser does NOT auto-clear pending
+`scene.time.delayedCall(...)` on scene shutdown — the timer fires against
+a dead scene and either no-ops silently OR holds references that prevent
+GC. Either:
+  - Track them: `this._pendingTimers ??= []; this._pendingTimers.push(this.time.delayedCall(...))`,
+    then `shutdown() { this._pendingTimers?.forEach(t => t.remove(false)); this._pendingTimers = []; }`
+  - OR use `time.addEvent({ ..., paused: false })` (auto-cleared on shutdown).
+
+**(b) Particle emitter reuse.** Calling `scene.add.particles(...)` returns
+a NEW `ParticleEmitterManager` that persists in the display list even after
+`.explode(N)`. Per-event creation accumulates zombie managers each running
+`update` per frame. Either:
+  - Create one persistent emitter in `create()` and call
+    `mgr.emitParticleAt(x, y, count)` on it.
+  - OR `delayedCall(lifespan + 50, () => mgr.destroy())` after explode.
+
+**(c) Listener removal on shutdown.** Phaser keyboard plugin survives scene
+swaps; `this.input.keyboard.on('keydown-...', fn)` registered in `create()`
+without a matching `shutdown() { this.input.keyboard.off('keydown-...', fn); }`
+will fire against destroyed scene instances on re-entry (e.g. GameOver →
+GameScene). Use named handlers + `off` pairs, OR `.once()` for one-shot
+listeners, OR wrap in `this.events.once('shutdown', () => keyboard.off(...))`.
+
+**(d) Additive gravity pitfall.** `body.setGravityY(g)` is **additive** on
+top of `physics.world.gravity.y`, not an override. Setting both to the
+same magnitude doubles effective gravity → `jump_velocity_y` peak height
+halves. Pick exactly one: world gravity for shared default, body gravity
+for per-entity differentiation. Mixing the two for the same value is
+always a bug.
+
 ## §4.6 Mandatory commercial-polish ACs (v0.5 PR-Polish, BINDING)
 
 Every spec MUST include these three ACs in `data.acceptance_criteria`. They

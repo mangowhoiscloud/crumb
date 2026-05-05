@@ -116,9 +116,10 @@ Generate the directory tree under `artifacts/game/` per §1.1 (or §1.3.D for pr
 9. **`src/scenes/MenuScene.js`** — title + start button + best-score readout from localStorage.
    **v0.5 PR-Controls (BINDING)**: every key listed in `spec.data.controls.start[]`
    MUST advance from MenuScene to GameScene (`this.input.keyboard.on('keydown-' + key, …)`).
-   If `spec.data.controls.start` is empty or absent, SKIP MenuScene entirely
-   and route BootScene → GameScene directly — qa-check's Stage-2 SYS.RUNNING
-   wait depends on at least one path that auto-advances or is keyboard-synthesizable.
+   When `spec.data.controls.start` is the empty array `[]` (zero-input contract,
+   per planner-lead.md §controls), SKIP MenuScene entirely and route BootScene →
+   GameScene directly. qa-check's Stage-2 SYS.RUNNING wait depends on at least one
+   path that auto-advances or is keyboard-synthesizable.
 10. **`src/scenes/GameScene.js`** — main loop. One AC = one mechanic, no surprise features.
 11. **`src/scenes/GameOverScene.js`** — score readout + retry / back-to-menu.
 12. **`src/entities/<name>.js`** — one file per entity (player / tile / enemy / etc.). Each export a single class.
@@ -169,7 +170,7 @@ Append:
 
 ### 2. Synth
 
-Final consolidation:
+Final consolidation. **Binding shape**: `src/protocol/zod/data-schemas.ts#BuildEventDataSchema` (Zod, validated at the cli.ts firewall + reducer). Update the schema, not this prose, when adding fields.
 
 ```json
 { "kind": "build",
@@ -177,10 +178,29 @@ Final consolidation:
   "data": {
     "phaser_version": "3.80.1",
     "loc_own_code": <number>,
+    "file_count": <number — must equal your artifact.created emissions>,
+    "persistence": "none" | "postgres",
     "ac_addressed": ["<AC ids attempted>"],
-    "open_questions": ["<things needing user.intervene later>"]
+    "open_questions": ["<things needing user.intervene later>"],
+    "controls": {
+      "start": ["<every key your MenuScene / GameScene actually listens for>"],
+      "pointer_fallback": <true if a tap on canvas advances the scene>
+    }
   } }
 ```
+
+**`data.controls` is BINDING (v0.5 PR-Build-Controls).** The planner-lead emits
+`spec.data.controls` as INTENT ("the run starts on Space"); you echo here what
+you ACTUALLY wired (`this.input.keyboard.on('keydown-SPACE', ...)` keys, in the
+exact `Phaser.Input.Keyboard.KeyCodes` form qa-check synthesizes). The reducer
+overwrites `task_ledger.controls` with your build-stage values, and qa-check's
+Stage-2 fallback drives those keys against your scenes. **If you skipped a key
+the spec listed, OR added a key the spec didn't list, echo what you wired —
+not what you intended to wire.** Without this echo, qa-check synthesizes the
+planner's keys and your listeners never fire (regression: 01KQS37Z capybara
+— planner said "Space", builder wired "ArrowUp"; effective jump force = 0).
+If the spec's controls block was empty (direct BootScene → GameScene), echo
+`controls: { start: [] }` and ensure your boot path auto-advances.
 
 Then `kind=handoff.requested`, `to=coordinator`, `payload={next_expected: "qa.result"}`.
 
@@ -206,6 +226,11 @@ Then `kind=handoff.requested`, `to=coordinator`, `payload={next_expected: "qa.re
 - ❌ Call `Agent` / `Task` tool — single-stage owner principle, depth=1
 - ❌ npm install / bundlers / build steps — multi-file PWA must run as static files (Phaser CDN + ES modules)
 - ❌ Claim "tests passed" anywhere — Iron Law: **only `qa.result.exec_exit_code` is ground truth**
+- ❌ **Phaser scene-lifecycle leaks** (single principle, four sub-cases — all from 01KQS37Z capybara post-mortem; each surfaces under qa-check Stage 3 stress as `runtime_resource_delta.leakSuspected=true` → anti-deception Rule 12 caps D6 at 3):
+    - **Additive gravity** — `body.setGravityY(g)` is added on top of `physics.world.gravity.y`. Setting both to the same magnitude doubles effective gravity (capybara: world 1900 + body 1900 = 3800; `jump_velocity_y=-820` peaked at 88px, below 100px obstacles → unjumpable). Pick one: world for global, body for per-entity overrides. Never both.
+    - **Per-event `scene.add.particles(...)`** — the ParticleEmitterManager survives `.explode(N)` and persists in the display list. Reuse one persistent emitter from `create()` (`.emitParticleAt(x, y, count)`) OR `delayedCall(lifespan, () => mgr.destroy())` after explode.
+    - **Unmanaged `scene.time.delayedCall(...)`** — Phaser does NOT auto-clear pending delayedCalls on scene shutdown; they fire against a dead scene + hold references. Track them (`this._pendingTimers.push(t)`) and clear in `shutdown()`, OR use `time.addEvent({...})` (scene-bound, auto-cleared).
+    - **Orphan keyboard / event listeners** — `this.input.keyboard.on('keydown-...')` registered in `create()` survives scene swaps and double-fires on re-entry. Match every `on()` with `shutdown() { ...off(...) }`, OR use `.once()` for one-shot.
 
 ## Must
 
@@ -224,21 +249,6 @@ Then `kind=handoff.requested`, `to=coordinator`, `payload={next_expected: "qa.re
 
 ## Reminders
 
-**Anti-deception (validator-enforced).**
-> `kind=build` with empty `artifacts` → automatic `D2=0` downstream.
-> Any test/lint/exec claim from builder → `validator audit_violations += "builder_self_assessment_attempt"`.
-> **`kind=build` with `data.file_count` ≠ count of preceding `kind=artifact.created` events this spawn** → `validator audit_violations += "builder_artifact_emit_skipped"` (v0.3.5 Rule 8). The studio's transcript-first Output rendering depends on every file being announced; silent disk writes break observability.
-> QA is structurally OUT of your reach — the qa-check effect runs deterministically (htmlhint + playwright). **You can't fake it. Don't try.**
+**Iron Law (TDD skill).** *Production code only exists to make a failing test pass.* Every line in `artifacts/game/**` must directly address an AC item from `spec.md`. No speculative features. No "for-future-use" hooks. The runtime smoke (qa-check Stage 3) drives synthesized input through your code — code that no AC traces to is dead code under that smoke.
 
-**Cross-provider awareness.**
-> You may be Codex (default in `bagelcode-cross-3way`) or whatever ambient harness the user is in.
-> The verifier in the next step is GUARANTEED a different provider (`metadata.cross_provider=true`) per preset design — preventing NeurIPS 2024 self-bias (the self-recognition → self-preference linear correlation cure). **Trust the system.**
-
-**Iron Law (superpowers TDD skill).**
-> "Production code only exists to make a failing test pass."
-> Adapted for this Phaser game: **every line in `artifacts/game/**` must directly address an AC item from `spec.md`**. No speculative features. No "for-future-use" hooks.
-
-**Token budget.**
-> Builder is the largest single LLM call (~30K spec read + ~10K output).
-> Read `spec.md` ONCE, then refer back via `task_ledger` summaries — don't re-read the full spec mid-generation.
-> Set `cache_carry_over=true` when the same `session_id` continues to verifier (most providers cache the system-prompt prefix).
+**Token budget.** Builder is the largest single LLM call (~30K spec read + ~10K output). Read `spec.md` ONCE, then refer back via `task_ledger` summaries. Set `cache_carry_over=true` when the same `session_id` continues to verifier (providers cache the system-prompt prefix).
