@@ -163,6 +163,16 @@ export function Output(_props: IDockviewPanelProps) {
   const [unloaded, setUnloaded] = useState(false);
   const [showMemWarning, setShowMemWarning] = useState(false);
   const [delayedSrc, setDelayedSrc] = useState<string | null>(null);
+  // PR-VideoFlow-Round3+ (2026-05-05) — capture iframe runtime errors so
+  // builders + evaluators can immediately see why a render is "blackbox".
+  // Live smoke 01KQVSE9PC was diagnosed as `SyntaxError: Identifier
+  // 'remaining' has already been declared` only via Playwright probe;
+  // the Studio iframe sat blackbox with no signal. With sandbox="allow-
+  // same-origin", contentWindow access is permitted → we hook console.error
+  // + window 'error' + 'unhandledrejection' on iframe load and surface the
+  // first ~5 to a fixed-height rail under the iframe.
+  type RailMsg = { ts: number; level: 'error' | 'warn' | 'log'; text: string };
+  const [errorRail, setErrorRail] = useState<RailMsg[]>([]);
   useEffect(() => {
     setUnloaded(false);
     setShowMemWarning(false);
@@ -175,6 +185,58 @@ export function Output(_props: IDockviewPanelProps) {
     if (!delayedSrc || unloaded) return;
     const t = window.setTimeout(() => setShowMemWarning(true), PREVIEW_MEMORY_WARNING_MS);
     return () => window.clearTimeout(t);
+  }, [delayedSrc, unloaded]);
+
+  // Hook the iframe's contentWindow on every src load. Same-origin iframe
+  // (sandbox includes allow-same-origin) lets us proxy console + listen to
+  // 'error' / 'unhandledrejection'. Cross-origin or sandboxed-without-same-
+  // origin attempts throw — caught silently, rail just stays empty.
+  useEffect(() => {
+    setErrorRail([]);
+    if (!delayedSrc || unloaded) return;
+    const iframe = iframeRef.current;
+    if (!iframe) return;
+    let detached = false;
+    const onLoad = () => {
+      if (detached) return;
+      try {
+        const win = iframe.contentWindow as (Window & typeof globalThis) | null;
+        if (!win) return;
+        const push = (level: RailMsg['level'], text: string) => {
+          const trimmed = text.length > 240 ? text.slice(0, 237) + '…' : text;
+          setErrorRail((prev) =>
+            prev.length >= 50 ? prev : [...prev, { ts: Date.now(), level, text: trimmed }],
+          );
+        };
+        const origError = win.console.error.bind(win.console);
+        const origWarn = win.console.warn.bind(win.console);
+        win.console.error = (...args: unknown[]) => {
+          push('error', args.map((a) => (typeof a === 'string' ? a : String(a))).join(' '));
+          origError(...args);
+        };
+        win.console.warn = (...args: unknown[]) => {
+          push('warn', args.map((a) => (typeof a === 'string' ? a : String(a))).join(' '));
+          origWarn(...args);
+        };
+        win.addEventListener('error', (e) => {
+          push(
+            'error',
+            `${e.message}${e.filename ? ` @ ${e.filename.split('/').pop()}:${e.lineno}` : ''}`,
+          );
+        });
+        win.addEventListener('unhandledrejection', (e) => {
+          const r = (e as PromiseRejectionEvent).reason;
+          push('error', `unhandledrejection: ${typeof r === 'string' ? r : String(r)}`);
+        });
+      } catch {
+        // Cross-origin / sandboxed without same-origin — silently no-op.
+      }
+    };
+    iframe.addEventListener('load', onLoad);
+    return () => {
+      detached = true;
+      iframe.removeEventListener('load', onLoad);
+    };
   }, [delayedSrc, unloaded]);
 
   if (!sessionId) return <Empty>Select a session in the sidebar.</Empty>;
@@ -351,9 +413,100 @@ export function Output(_props: IDockviewPanelProps) {
           }}
         />
       )}
+      {/* PR-VideoFlow-Round3+ — runtime error/warning rail. Surfaces the
+          first SyntaxError / pageerror / console.error / unhandledrejection
+          from the iframe so a "blackbox" preview self-explains. Empty when
+          no events captured (most healthy renders). */}
+      {!unloaded && errorRail.length > 0 && (
+        <ErrorRail
+          messages={errorRail}
+          onClear={() => setErrorRail([])}
+          onOpenInTab={() => iframeSrc && window.open(iframeSrc, '_blank')}
+        />
+      )}
     </div>
   );
 }
+
+function ErrorRail({
+  messages,
+  onClear,
+  onOpenInTab,
+}: {
+  messages: { ts: number; level: 'error' | 'warn' | 'log'; text: string }[];
+  onClear: () => void;
+  onOpenInTab: () => void;
+}) {
+  const errors = messages.filter((m) => m.level === 'error');
+  const warns = messages.filter((m) => m.level === 'warn');
+  return (
+    <div
+      style={{
+        maxHeight: 140,
+        overflowY: 'auto',
+        borderTop: `1px solid ${errors.length > 0 ? 'var(--audit-fg)' : 'var(--hairline)'}`,
+        background:
+          errors.length > 0
+            ? 'color-mix(in oklab, var(--audit-fg) 6%, var(--canvas))'
+            : 'var(--surface-1)',
+        padding: 'var(--space-2) var(--space-3)',
+        fontFamily: 'var(--font-mono)',
+        fontSize: 11,
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+        <strong style={{ color: errors.length > 0 ? 'var(--audit-fg)' : 'var(--ink-muted)' }}>
+          iframe console
+        </strong>
+        <span style={{ color: 'var(--ink-tertiary)' }}>
+          {errors.length} error{errors.length === 1 ? '' : 's'} · {warns.length} warning
+          {warns.length === 1 ? '' : 's'}
+        </span>
+        <span style={{ flex: 1 }} />
+        <button
+          type="button"
+          onClick={onOpenInTab}
+          title="open in new browser tab (full devtools, no sandbox)"
+          style={pillBtn}
+        >
+          ↗ new tab
+        </button>
+        <button type="button" onClick={onClear} title="clear messages" style={pillBtn}>
+          clear
+        </button>
+      </div>
+      {messages.map((m, i) => (
+        <div
+          key={i}
+          style={{
+            color:
+              m.level === 'error'
+                ? 'var(--audit-fg)'
+                : m.level === 'warn'
+                  ? 'var(--warn)'
+                  : 'var(--ink-muted)',
+            whiteSpace: 'pre-wrap',
+            wordBreak: 'break-word',
+            lineHeight: 1.4,
+          }}
+        >
+          [{m.level}] {m.text}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const pillBtn: React.CSSProperties = {
+  fontSize: 10,
+  fontFamily: 'var(--font-mono)',
+  background: 'transparent',
+  border: '1px solid var(--hairline)',
+  borderRadius: 'var(--r-sm)',
+  padding: '2px 8px',
+  color: 'var(--ink-muted)',
+  cursor: 'pointer',
+};
 
 function Empty({ children }: { children: React.ReactNode }) {
   return (
