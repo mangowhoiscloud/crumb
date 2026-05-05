@@ -51,6 +51,15 @@ export interface Span {
   latencyMs: number;
   /** Tool calls emitted by this actor between wake and stop (sub-spans). */
   toolCalls: ToolSubSpan[];
+  /**
+   * Provider canonical id from `metadata.provider` on agent.wake/stop —
+   * `'anthropic' | 'openai' | 'google' | 'none'`. Drives the per-span
+   * provider color overlay (wiki §O5: WaterfallTrace span fill `.bg`,
+   * label `.fg`). Pre-fix `metadata.model` was empty in ambient mode
+   * (PR #240 closed); now consistently populated, so the visual
+   * discriminator can finally render.
+   */
+  provider: string | null;
 }
 
 export function deriveSpans(events: TranscriptEvent[], now: number): Span[] {
@@ -62,6 +71,7 @@ export function deriveSpans(events: TranscriptEvent[], now: number): Span[] {
       wakeId: string;
       toolCalls: ToolSubSpan[];
       verdict: Verdict | null;
+      provider: string | null;
     }
   >();
   let lastQaExit: number | null = null;
@@ -77,7 +87,14 @@ export function deriveSpans(events: TranscriptEvent[], now: number): Span[] {
     }
 
     if (e.kind === 'agent.wake') {
-      open.set(e.from, { startTs: ts, wakeId: e.id, toolCalls: [], verdict: null });
+      const wakeMeta = (e.metadata ?? {}) as { provider?: string };
+      open.set(e.from, {
+        startTs: ts,
+        wakeId: e.id,
+        toolCalls: [],
+        verdict: null,
+        provider: typeof wakeMeta.provider === 'string' ? wakeMeta.provider : null,
+      });
       continue;
     }
 
@@ -130,8 +147,15 @@ export function deriveSpans(events: TranscriptEvent[], now: number): Span[] {
         tokens_out?: number;
         cache_read?: number;
         cost_usd?: number;
+        provider?: string;
       };
       const exitCode = typeof meta.exit_code === 'number' ? meta.exit_code : null;
+      // Provider precedence: agent.wake's metadata.provider was captured
+      // at spawn-start (pre-fix it was null in ambient mode; PR #240
+      // closed that). agent.stop's metadata.provider is the adapter-
+      // reported value. They should match; prefer wake (earlier) but
+      // fall back to stop when wake had no stamp (legacy sessions).
+      const stopProvider = typeof meta.provider === 'string' ? meta.provider : null;
       spans.push({
         id: `${opened.wakeId}-${e.id}`,
         actor: e.from,
@@ -149,6 +173,7 @@ export function deriveSpans(events: TranscriptEvent[], now: number): Span[] {
         costUsd: meta.cost_usd ?? 0,
         latencyMs: meta.latency_ms ?? ts - opened.startTs,
         toolCalls: opened.toolCalls,
+        provider: opened.provider ?? stopProvider,
       });
     }
   }
@@ -172,6 +197,7 @@ export function deriveSpans(events: TranscriptEvent[], now: number): Span[] {
       costUsd: 0,
       latencyMs: now - opened.startTs,
       toolCalls: opened.toolCalls,
+      provider: opened.provider,
     });
   }
 

@@ -16,11 +16,7 @@ import type { IDockviewPanelProps } from 'dockview-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranscriptStream, type TranscriptEvent } from '../hooks/useTranscriptStream';
 import { useReadCursors, getReadCursor } from '../hooks/useReadCursor';
-import {
-  useActiveSession,
-  setSelectedNodeActor,
-  setSelectedEventGroup,
-} from '../stores/selection';
+import { useActiveSession, setSelectedNodeActor, setSelectedEventGroup } from '../stores/selection';
 import { deriveSpans, type Span, type Verdict } from '../lib/spans';
 
 const LANE_ORDER = [
@@ -222,7 +218,8 @@ export function Waterfall(_props: IDockviewPanelProps) {
         {hasSpans && (
           <span style={{ color: 'var(--ink-tertiary)' }}>
             {spans.length} spans · {formatMs(total)} · {formatCost(totalCost)} ·{' '}
-            {formatNum(totalTokensIn)} in / {formatNum(totalTokensOut)} out · {totalToolCalls} tool.calls
+            {formatNum(totalTokensIn)} in / {formatNum(totalTokensOut)} out · {totalToolCalls}{' '}
+            tool.calls
           </span>
         )}
         <span style={{ flex: 1 }} />
@@ -421,6 +418,14 @@ function SpanBar({
   ]
     .filter(Boolean)
     .join('\n');
+  // Wiki §O5 — when the span has a known provider, the border picks up
+  // the provider brand color (Anthropic coral / OpenAI green / Google
+  // blue). Background still uses the actor color for kind-discrimination
+  // (preserves the existing per-actor lane intuition); the border adds
+  // the provider discriminator at-a-glance. failed spans still get the
+  // audit-fail border so failure reads first.
+  const providerBorder =
+    !failed && span.provider ? `var(--provider-${span.provider}, var(--hairline-strong))` : null;
   return (
     <button
       type="button"
@@ -435,7 +440,7 @@ function SpanBar({
         background: failed
           ? 'var(--audit-fg)'
           : `color-mix(in oklab, var(--actor-${actor}) ${(opacity * 100).toFixed(0)}%, transparent)`,
-        border: `1px solid ${failed ? 'var(--tone-fail)' : 'var(--hairline-strong)'}`,
+        border: `1px solid ${failed ? 'var(--tone-fail)' : (providerBorder ?? 'var(--hairline-strong)')}`,
         borderRadius: 'var(--r-xs)',
         cursor: 'pointer',
         opacity: span.inFlight ? 0.7 : 1,
