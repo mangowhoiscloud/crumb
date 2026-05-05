@@ -415,44 +415,38 @@ export class GeminiSdkAdapter implements Adapter {
       }
     }
 
-    // Synthesis stub — emit step.research with evidence_refs + handoff to
-    // planner-lead so the reducer routes Phase B. The actual mechanic →
-    // lesson reduction lives in the planner's Phase B specialist read; the
-    // adapter just threads evidence ids forward.
-    await writer.append({
-      session_id: req.sessionId,
-      from: req.actor,
-      kind: 'step.research',
-      body: `synthesis from ${evidenceIds.length} video evidence event(s) — ${cacheHits} cache hit / ${cacheMisses} miss`,
-      data: {
-        evidence_refs: evidenceIds,
-        evidence_kind: 'video',
-        reference_games: [],
-        design_lessons: [],
-      },
-      metadata: {
-        harness: 'gemini-sdk',
-        provider: 'google',
-        model,
-        evidence_kind: 'video',
-        deterministic: false,
-      },
-    });
+    // PR-VideoFlow-Round3 — handoff to RESEARCHER (not planner-lead).
+    // Stage 1 of two-stage routing: gemini-sdk emits step.research.video × N
+    // (frame extraction) and hands back to the researcher actor. The reducer
+    // then re-spawns researcher; pickAdapter sees research_video_evidence_ids
+    // already populated and routes to claude-local for Stage 2 (named-game
+    // lock-in, wiki references, 3-lesson synthesis grounded in the just-
+    // captured video evidence). Pre-Round3 the adapter emitted
+    // step.research with empty reference_games/design_lessons + handoff
+    // to planner-lead — text research path was skipped entirely. User
+    // report: "리서처가 영상 추출만 하고 끝남 — text 리서치도 함께해야".
+    //
+    // We DO NOT emit kind=step.research here; that's the synthesis event
+    // owned by Stage 2 (claude-local researcher.md sandwich) which can
+    // populate the full game-design.md §4 schema. Stage 1's only output
+    // is the per-clip step.research.video events + this handoff.
     await writer.append({
       session_id: req.sessionId,
       from: req.actor,
       kind: 'handoff.requested',
-      to: 'planner-lead',
+      to: 'researcher',
       data: {
-        phase: 'B',
-        reason: 'video-grounded research synthesis ready',
+        stage: 'video-extraction-complete',
+        reason:
+          'video Part construction done — claude-local Stage 2 picks up for named-game lock-in + wiki + 3-lesson synthesis grounded in step.research.video evidence_refs',
         evidence_count: evidenceIds.length,
+        evidence_refs: evidenceIds,
       },
     });
 
     return {
       exitCode: 0,
-      stdout: `gemini-sdk: ${evidenceIds.length} video evidence (${cacheHits}h/${cacheMisses}m), synthesis emitted`,
+      stdout: `gemini-sdk: ${evidenceIds.length} video evidence (${cacheHits}h/${cacheMisses}m), handed off to claude-local for text synthesis`,
       stderr: '',
       durationMs: Date.now() - start,
     };

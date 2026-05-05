@@ -200,6 +200,17 @@ export interface Metadata {
   deterministic?: boolean;
   /** v0.1: tool/effect identifier for deterministic events (e.g., 'qa-check-effect@v1'). */
   tool?: string;
+  /**
+   * PR-VideoFlow-Round3 (2026-05-05) — true on dispatcher kind=audit events
+   * fired by the adapter health probe when it substitutes the configured
+   * adapter with claude-local because the original was unhealthy. Studio
+   * inbox + verifier audit summary scan for this stamp + render the loud
+   * "video research degraded to text-only" / "actor unstable, fallback in
+   * effect" banner. Pre-Round3 this case was a deterministic kind=note
+   * which silently muted in the UI (smoke 01KQVA61 confirmed observability
+   * gap O13).
+   */
+  adapter_substituted?: boolean;
   /** v0.3.0: classifies researcher / verifier evidence source for D5 anti-deception checks. */
   evidence_kind?: 'video' | 'screenshot' | 'text';
   /** v0.3.0: sha256(video_ref + model + prompt_version) for the gemini-sdk adapter's replay cache. */

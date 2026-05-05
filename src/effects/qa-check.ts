@@ -346,6 +346,7 @@ export async function runQaCheck(
   acPredicates: ACPredicateItem[] = [],
   persistenceProfile?: PersistenceProfile,
   controls?: { start?: string[]; pointer_fallback?: boolean },
+  bootHint?: { engine?: string; boot_predicate?: string; scene_running_predicate?: string },
 ): Promise<QaResult> {
   const start = Date.now();
 
@@ -432,7 +433,7 @@ export async function runQaCheck(
   let playwrightUnavailable = false;
   try {
     const { runPlaywrightSmoke } = await import('./qa-check-playwright.js');
-    const smoke = await runPlaywrightSmoke(artifactPath, controls);
+    const smoke = await runPlaywrightSmoke(artifactPath, controls, bootHint);
     firstInteraction = smoke.firstInteraction;
     crossBrowserSmoke = smoke.crossBrowser;
     pwaOfflineBoot = smoke.pwaOffline ?? 'skipped';

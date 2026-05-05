@@ -51,10 +51,11 @@ async function runQaCheckWithTimeout(
   controls: { start?: string[]; pointer_fallback?: boolean } | undefined,
   timeoutMs: number,
   persistenceProfile?: PersistenceProfile,
+  bootHint?: { engine?: string; boot_predicate?: string; scene_running_predicate?: string },
 ): Promise<Awaited<ReturnType<typeof runQaCheck>>> {
   let timer: NodeJS.Timeout | undefined;
   try {
-    const work = runQaCheck(artifactPath, acPredicates, persistenceProfile, controls);
+    const work = runQaCheck(artifactPath, acPredicates, persistenceProfile, controls, bootHint);
     const sentinel = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new QaCheckTimeoutError(timeoutMs)), timeoutMs);
     });
@@ -76,6 +77,7 @@ export async function runQaCheckEffect(effect: QaCheckEffect, deps: QaRunnerDeps
       effect.controls,
       QA_CHECK_TIMEOUT_MS,
       effect.persistence_profile,
+      effect.boot_hint,
     );
   } catch (err) {
     // Even hard failures must produce a qa.result so the verifier can read D2.
