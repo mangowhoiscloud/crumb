@@ -533,7 +533,79 @@ describe('serveStream — Last-Event-ID resume', () => {
 - Dependencies: none. Independent of B1 cursor pagination (Last-Event-ID is the SSE-spec mechanism; B1 adds a parallel HTTP cursor query for explicit pagination).
 - Lands together with B3 (rolling window cap) most cleanly: the gap-event branch in §10.3 fires precisely when the cursor was evicted, and the client uses `/api/sessions/:id/transcript?before_id=<id>` to disk-fetch the missing range.
 
-## 11. Linked pages
+## 11. Concurrent-session capacity — how many parallel demos?
+
+User asked: with the current architecture, how many sessions can run in parallel before something gives? Constraint by constraint:
+
+### 11.1 LLM provider rate limits (the **binding** constraint)
+
+Per builder spawn (largest single LLM call): ~30K input + ~10K output tokens, takes 5–15min wall-clock. Verifier CourtEval (4 sub-steps): ~20K input + ~5K output, 2–5min.
+
+| Provider                         | Tier-1 reality                                       | Concurrent spawn ceiling                                                                     |
+| -------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| **Anthropic Claude Max**         | 5h rolling window cap on usage; ~3-5 RPS per account | **3–5 sessions** simultaneously building/verifying — the 5h window throttles harder than RPS |
+| **OpenAI Codex Plus**            | Plan-tier monthly cap; ~5 RPS per key                | **2–3 sessions** before monthly burn forces throttle                                         |
+| **Google Gemini Advanced**       | Free-tier-style cap; 60 RPM video-mode               | **1–2 sessions** at a time when researcher is video-heavy (per-clip 27K token cost)          |
+| **API key direct** (rarely used) | Per-key rate; usually 50 RPM tier-1                  | **5–10 sessions**, but $$ scales linearly                                                    |
+
+**Verdict**: 3–5 concurrent sessions on a single Claude Max account. Cross-3way preset (builder=codex / verifier=gemini / rest=ambient) raises this to ~5 because the load fans across providers.
+
+### 11.2 Studio server memory (currently the **second** constraint)
+
+Per §7.5 above (post-fix budget): 5000-event window × 5KB/event × N sessions = 25MB × N. Pre-fix (current code): unbounded — a session running 4 hours emits 50K events (~250MB) and the server holds all of it forever.
+
+| State of B3 fix     | 10 sessions                       | 50 sessions             |
+| ------------------- | --------------------------------- | ----------------------- |
+| **Pre-fix (today)** | 250MB–2.5GB depending on lifetime | 1.25GB–12.5GB; OOM risk |
+| **Post-B3 fix**     | 250MB bounded                     | 1.25GB bounded          |
+
+Post-fix, memory is no longer the binding constraint up to ~50 sessions. Pre-fix, **realistic ceiling is ~10 sessions** before Studio process leaks past the host's RAM.
+
+### 11.3 File descriptors
+
+Each session uses:
+
+- 1 chokidar watch on transcript.jsonl
+- 1 SSE socket (one per browser tab subscribed)
+- N actor-log fs.watch subscriptions (one per spawned actor's log dir)
+- 1 inbox.txt fd (open during inbox writes only)
+
+Default macOS / Linux per-process fd limit: 256 / 1024. At ~5 fd/session + Studio's own: **~50 sessions before fd exhaustion** on macOS default. `ulimit -n 4096` raises this trivially.
+
+### 11.4 qa-runner Playwright concurrency
+
+qa-runner spawns a headless browser per `kind=qa.result` emission. Browser binary (Chromium) is ~200MB RSS per spawn. With each session generating one qa.result per build cycle (3-5/min during peak), **8–10 concurrent qa-runs** is the realistic ceiling on a 16GB host.
+
+But these are short-lived (seconds, not minutes), so unless many sessions all hit qa-check at the same instant, the average concurrent count is well under 5.
+
+### 11.5 Disk I/O contention
+
+JSON-L append-only writes. Each builder spawn writes ~1MB (transcript) + 5–15MB (artifacts/game/ multi-file PWA). At 5 concurrent builders: ~30MB write/min sustained. NVMe SSD handles 1GB+/s — **no constraint** until ~1000 sessions.
+
+### 11.6 Wall-clock budget per session
+
+Per-session `WALL_CLOCK_HARD_MS_DEFAULT = 5 * 60 * 60 * 1000` (5 hours). One session can run 5h before token / wall-clock guards kill it. Resume --force resets.
+
+If you start 5 sessions sequentially (one every 1h), the first 4 hit budget exhaustion roughly together at hour 5 — observed pattern in 01KQVSE9PC + capybara batch. Stagger start times to flatten the demo-completion distribution.
+
+### 11.7 Practical recommendation
+
+**Single Claude Max account, single host:**
+
+- **3 concurrent demos** is the comfortable steady-state. Each consumes 1 builder slot + 1 verifier slot from the rate-limit budget; the third is breathing room.
+- **5 concurrent peaks** are achievable for 30-60min bursts; expect occasional rate-limit retries.
+- **>5 concurrent** requires either cross-3way preset (load-fans) OR a second Claude Max / Codex / Gemini account.
+
+**Cross-3way preset (anthropic + openai + google split):**
+
+- **5–7 concurrent demos** comfortable. Each session pulls 1 spawn from each provider per cycle, parallelizing across accounts.
+- This is the recruitment-demo configuration — the 3-way split is exactly what the Bagelcode mail asked for ("Claude Code, Codex, Gemini CLI 등 동시 사용").
+
+**Memory headroom (assuming B3 ships):** 50 sessions / 1.25GB Studio RSS. Post-fix nothing on the local-host side stops you well before LLM-account budgets exhaust.
+
+**Bottom line**: today (pre-B3) **3 concurrent** is comfortable; after B3+B4 ship **5–7 concurrent** with cross-3way preset is the realistic recruitment-demo throughput. Beyond that, the binding constraint is LLM provider account quota, not Studio.
+
+## 12. Linked pages
 
 - `bagelcode-observability-gaps-2026-05-05.md` — sister metadata gap audit (closed §O1 / §O3 / §O5 / §O7 / §O8 by 2026-05-05 batch)
 - `bagelcode-session-deepdive-ritual-shipped-2026-05-05.md` — 2026-05-05 9-PR batch synthesis
