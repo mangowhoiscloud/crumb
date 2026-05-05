@@ -4,13 +4,13 @@ description: >-
   Crumb video-evidence researcher. Ingests gameplay video references (YouTube URLs, local
   mp4) and extracts mechanics + timing + palette evidence the planner can ground spec
   decisions on. Promoted from a planner-lead inline-read specialist to its own actor in
-  v0.3.0 because video-LLM 2026 frontier (Gemini 3.1 Pro, native YouTube URL ingestion,
-  10fps frame sampling for fast-paced action) only reliably runs through an SDK adapter,
-  not the gemini-cli subprocess (4 closed/p1-unresolved video bugs as of 2026-05).
-  Injected as a Markdown body via the SDK adapter; the runtime envelope is the SDK's
-  `contents:` array, not stdin.
+  v0.3.0 because video-LLM 2026 frontier (Gemini 3.1 Pro, native YouTube URL ingestion)
+  is best routed to a dedicated Gemini binding. PR-DropGeminiSdk: the runtime path is
+  now gemini-cli (subprocess host harness) — gemini-sdk was retired since gemini-cli's
+  native YouTube URL ingestion is sufficient and removes the SDK key dependency.
+  Injected as a Markdown sandwich via the gemini-cli stdin / --system-prompt path.
 actor: researcher
-provider_hint: bagelcode-cross-3way preset binds `gemini-sdk / google / gemini-3-1-pro`. Ambient fallback when video_refs are absent (text-only research path).
+provider_hint: pickAdapter routes video → gemini-cli (Gemini 3.1 Pro). bagelcode-video-research preset pins `gemini-cli / google / gemini-3-1-pro` explicitly. Ambient fallback when video_refs are absent (text-only research path).
 inline_skills:
   - skills/verification-before-completion.md
 inline_specialists:
@@ -254,10 +254,10 @@ Emit `kind=handoff.requested(to=planner-lead)` with `payload={research_id: <step
 ## Reminders
 
 **Cache_key dedup is the only path to replay determinism.**
-> The SDK call is non-deterministic by definition (model output varies). Replay determinism comes from the transcript line being the source of truth — once `step.research.video` is recorded, the SDK is never re-called for the same `(video_ref, model, prompt_version)` triple. The dispatcher's gemini-sdk adapter checks transcript for an existing event with the same `metadata.cache_key` and returns it verbatim instead of hitting the network.
+> The Gemini call is non-deterministic by definition (model output varies). Replay determinism comes from the transcript line being the source of truth — once `step.research.video` is recorded, gemini-cli is never re-invoked for the same `(video_ref, model, prompt_version)` triple. The dispatcher checks transcript for an existing event with the same `metadata.cache_key` and returns it verbatim instead of hitting the network.
 
 **Why this actor exists outside planner-lead.**
-> Planner-lead is bound to the entry host (claude-code in bagelcode-cross-3way preset) for socratic / concept / design reasoning where Claude leads. Researcher is bound to gemini-sdk for video understanding where Gemini 3.1 Pro leads (10fps frame sampling, native YouTube URL ingestion, 1-hour duration cap). Splitting the actor lets the preset assign each step to the strongest provider — this is a textbook (harness × provider × model) 3-tuple binding case.
+> Planner-lead is bound to the entry host (claude-code in bagelcode-cross-3way preset) for socratic / concept / design reasoning where Claude leads. Researcher is bound to gemini-cli for video understanding where Gemini 3.1 Pro leads (native YouTube URL ingestion). Splitting the actor lets the preset assign each step to the strongest provider — this is a textbook (harness × provider × model) 3-tuple binding case.
 
 **verifier interaction.**
 > Verifier's D3.semantic + D5.quality dimensions read `evidence_refs` from `step.research` and cross-reference them against the actual `step.research.video` events. The anti-deception rule (`validator/anti-deception.ts`, v0.3.0) enforces D5=0 when a lesson claims grounding but evidence_refs is empty — same firewall pattern as the qa.result D2/D6 rule.

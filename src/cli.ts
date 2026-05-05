@@ -198,8 +198,9 @@ async function cmdRun(args: ParsedArgs): Promise<void> {
   const perSpawnTimeoutFlag = args.flags.get('per-spawn-timeout');
   const perSpawnTimeoutMs = perSpawnTimeoutFlag ? Number(perSpawnTimeoutFlag) : undefined;
   // v0.4: --video-refs <url1>,<url2>,... — populates goal.data.video_refs so
-  // reducer routes researcher to the gemini-sdk video path. Skipped (text-only)
-  // when absent. Studio's "Video research" toggle lands here via /api/crumb/run.
+  // reducer routes researcher to the gemini-cli video path (Gemini 3.1 Pro
+  // native YouTube URL). Skipped (text-only) when absent. Studio's "Video
+  // research" toggle lands here via /api/crumb/run.
   const videoRefsFlag = args.flags.get('video-refs');
   const videoRefs = videoRefsFlag
     ? videoRefsFlag

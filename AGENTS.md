@@ -55,7 +55,7 @@ These are non-negotiable across every host harness:
 |---|---|---|
 | `coordinator` | `agents/coordinator.md` | Host-inline routing (Hub-Ledger-Spoke). Decides next_speaker per transcript event. |
 | `planner-lead` | `agents/planner-lead.md` | Spec authoring. Two-phase spawn (Socratic + Concept → handoff to researcher → resume for Design + Synth). 2 specialists inline-read + game-design.md contract. |
-| `researcher` | `agents/researcher.md` | Video-evidence extractor (v0.3.0). Ingests gameplay clips via gemini-sdk (Gemini 3.1 Pro, native YouTube URL, 10fps frame sampling) → emits `step.research.video` × N + `step.research` synthesis. Bound to gemini-sdk adapter when video_refs present; ambient text-only fallback otherwise. |
+| `researcher` | `agents/researcher.md` | Video-evidence extractor (v0.3.0). Ingests gameplay clips via gemini-cli (Gemini 3.1 Pro, native YouTube URL ingestion) → emits `step.research.video` × N + `step.research` synthesis. Bound to gemini-local adapter when video_refs present; ambient text-only fallback otherwise. (PR-DropGeminiSdk: gemini-sdk adapter retired — gemini-cli now serves all Gemini paths.) |
 | `builder` | `agents/builder.md` | Phaser 3.80 multi-file PWA implementer (`artifacts/game/{index.html, src/, sw.js, manifest.webmanifest}`). Emits `kind=build`; QA is OUT of reach. |
 | `verifier` | `agents/verifier.md` | CourtEval (Grader → Critic → Defender → Re-grader, ACL 2025) inline 4 sub-step. Reads `qa.result` for D2/D6 + `step.research` evidence_refs for D5 (v0.3.0 anti-deception). |
 

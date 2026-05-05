@@ -49,12 +49,6 @@ async function probeUncached(adapterId: string): Promise<AdapterHealth> {
   switch (adapterId) {
     case 'mock':
       return { healthy: true, reason: 'mock adapter' };
-    case 'gemini-sdk': {
-      const present = !!process.env.GEMINI_API_KEY;
-      return present
-        ? { healthy: true, reason: 'GEMINI_API_KEY set' }
-        : { healthy: false, reason: 'GEMINI_API_KEY env not set' };
-    }
     case 'claude-local':
       return runBinaryProbe('claude');
     case 'codex-local':

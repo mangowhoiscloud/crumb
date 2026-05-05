@@ -183,7 +183,7 @@ export const KIND_REGISTRY: Record<Kind, KindInfo> = {
     kind: 'step.research.video',
     category: 'step',
     description:
-      'researcher actor 단계 (v0.3.0) — per-clip video evidence (mechanic / timing / palette extraction via gemini-sdk Files API + YouTube URL Part). metadata.cache_key 로 replay dedup.',
+      'researcher actor 단계 (v0.3.0+) — per-clip video evidence (mechanic / timing / palette extraction via gemini-cli native YouTube URL ingestion + Gemini 3.1 Pro). metadata.cache_key 로 replay dedup.',
     emitter: 'researcher',
     ref: 'agents/specialists/game-design.md',
   },

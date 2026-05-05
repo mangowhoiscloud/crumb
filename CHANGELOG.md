@@ -4,6 +4,20 @@ All notable changes to Crumb are documented here. Format: [Keep a Changelog 1.1.
 
 ## [Unreleased]
 
+### Removed — PR-DropGeminiSdk: gemini-sdk adapter retired (2026-05-05)
+
+User directive ("어댑터 리스트에서 Gemini sdk 제거해 — 라우팅할 땐 gemini-cli 사용하도록 해"). The gemini-cli host harness is sufficient for the video-research path (Gemini 3.1 Pro native YouTube URL ingestion) and removes the redundant SDK key dependency. Replay-compat is preserved: the `'gemini-sdk'` value stays on the `Harness` type / JSON schema enum / `cli.ts` VALID_HARNESSES so historical transcripts still parse, but the runtime adapter no longer exists — `HARNESS_TO_ADAPTER['gemini-sdk']` rebinds to `'gemini-local'` so any preset still naming `harness="gemini-sdk"` falls through to gemini-cli transparently.
+
+- **Deleted**: `src/adapters/gemini-sdk.ts` (407 LOC), `src/adapters/gemini-sdk.test.ts` (197 LOC), `GeminiSdkAdapter` import + registration in `src/loop/coordinator.ts`.
+- **Routing**: `reducer/index.ts#pickAdapter('researcher')` returns `'gemini-local'` for the video case (was `'gemini-sdk'`).
+- **Health probe**: `src/helpers/adapter-health.ts` drops the `'gemini-sdk'` GEMINI_API_KEY case.
+- **Dispatcher**: `src/dispatcher/live.ts#inferBindingFromAdapter` drops the `'gemini-sdk'` case (the adapter id no longer exists at runtime).
+- **Studio**: `packages/studio/src/server/doctor.ts` drops the gemini-sdk row (catalogue is now 4 entries: claude-local / codex-local / gemini-cli-local / mock); `NewSessionForm.tsx` Video research toggle now keys only on `gemini-cli-local`; `sdk-enterprise` chip's `requires` rebinds to `gemini-cli-local`. doctor.test updated for the 4-entry catalogue.
+- **Presets**: `bagelcode-cross-3way.toml` researcher comment updated; `bagelcode-video-research.toml` switches researcher binding from `harness="gemini-sdk"` to `harness="gemini-cli"`.
+- **Sandwiches + docs**: `agents/researcher.md`, `agents/planner-lead.md`, `AGENTS.md`, `.gemini/extensions/crumb/GEMINI.md`, `.claude/skills/crumb/SKILL.md`, `src/helpers/explain.ts`, `src/cli.ts` / `src/loop/coordinator.ts` videoRefs comments — all gemini-sdk references retargeted to gemini-cli.
+
+Why now: 2026-05-05 verification round (01KQVA61 HSR TPS 3D session) showed the dispatcher's adapter health probe silently substituted gemini-sdk → claude-local because `GEMINI_API_KEY` was unset, so the video URL was never analyzed (researcher's own emitted note: *"video_refs present (1 HSR YouTube Shorts URL) but adapter=claude-local does not provide native YouTube/video ingestion"*). gemini-cli authenticates via Google OAuth (`gemini` login → `~/.gemini/oauth_creds.json`) which the user already has — one auth path instead of two, and the OAuth-bound subscription tier is ToS-clean for 3rd-party orchestration.
+
 ### Added — v0.5 PR-LeakAudit pipeline & sandwich audit (2026-05-05)
 
 Triggered by 01KQV4CC capybara verification round (`done(token_exhausted)` at 25 min / $4.55 / 0 step.judge). Closes 5 of 8 audit-matrix items in `wiki/synthesis/bagelcode-pipeline-leak-audit-2026-05-05.md`. P2 (verifier read sandbox via `--add-dir` plumbing), P5 (verifier emit shape strict), Stage 5 hit-stress probe + Rule 14, and AbortSignal propagation on session.end remain deferred to follow-up PRs.

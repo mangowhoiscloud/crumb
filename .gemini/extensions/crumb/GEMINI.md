@@ -7,7 +7,7 @@
 
 ## System identity
 
-Crumb is a multi-agent harness in which 6 actors (coordinator + planner-lead + researcher + builder + verifier + builder-fallback) collaborate over a transcript JSONL (40 kind × 11 field). From v0.3.0 the researcher is a dedicated actor — bound to gemini-sdk for gameplay-video ground truth (Gemini 3.1 Pro native YouTube URL @ 10fps).
+Crumb is a multi-agent harness in which 6 actors (coordinator + planner-lead + researcher + builder + verifier + builder-fallback) collaborate over a transcript JSONL (40 kind × 11 field). From v0.3.0 the researcher is a dedicated actor — bound to gemini-cli for gameplay-video ground truth (Gemini 3.1 Pro native YouTube URL ingestion).
 
 Natural-language goal → spec → build → qa_check (deterministic) → verify (CourtEval inline) → done.
 

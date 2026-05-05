@@ -3,7 +3,7 @@ name: planner-lead
 description: >-
   Crumb planning lead. Two-phase spawn (v0.3.0): phase A runs Socratic + Concept inside one
   spawn, then hands off to `researcher` (a separate actor in v0.3.0 — the video-LLM 2026
-  frontier requires gemini-sdk binding, not gemini-cli). Phase B re-spawns after researcher
+  frontier routes to gemini-cli with Gemini 3.1 Pro). Phase B re-spawns after researcher
   emits handoff.requested(to=planner-lead) and runs Visual design + Synth as a fresh CLI
   session that re-derives Phase A state from transcript.jsonl. Outputs spec.md + DESIGN.md (game) +
   tuning.json. Two specialists (concept-designer / visual-designer) are inline-read; the
@@ -311,6 +311,6 @@ session — there's only one Seed per session.
 
 **Spec is self-contained.** Builder will NOT read your `step.*` messages or `agent.thought_summary` — only the final `spec.md`. All concept / research / design decisions must land in spec.md.
 
-**Specialist inline-read (v0.3.0 split rationale).** The 2 specialists (concept-designer / visual-designer) + the contract spec (game-design.md) are NOT separate Task spawns — they are read inline and role-played sequentially within this spawn's budget. Researcher was promoted to its own actor in v0.3.0 because multimodal video understanding requires gemini-sdk binding (Gemini 3.1 Pro, native YouTube URL ingestion at 10fps); planner-lead stays on the entry harness for socratic / concept / design reasoning.
+**Specialist inline-read (v0.3.0 split rationale).** The 2 specialists (concept-designer / visual-designer) + the contract spec (game-design.md) are NOT separate Task spawns — they are read inline and role-played sequentially within this spawn's budget. Researcher was promoted to its own actor in v0.3.0 because multimodal video understanding routes to a dedicated Gemini binding (Gemini 3.1 Pro via gemini-cli, native YouTube URL ingestion); planner-lead stays on the entry harness for socratic / concept / design reasoning.
 
 **Token budget.** ~20K context (goal + 3 specialist sandwiches + wiki references + final artifacts). Set `cache_carry_over=true` if the same `session_id` continues to builder so providers can cache the system-prompt prefix.
