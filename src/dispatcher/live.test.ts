@@ -339,6 +339,40 @@ describe('dispatcher usage forwarding', () => {
     expect(stop?.metadata?.harness).toBe('claude-code');
     expect(stop?.metadata?.provider).toBe('anthropic');
   });
+
+  // PR-LeakAudit-O7 — pre-fix `tool.call` events lacked `parent_event_id`,
+  // breaking Studio waterfall sub-bar pairing + OTel parent-span attr.
+  // 0/126 tool.call events had a backref in 01KQV4CC.
+  it('stamps tool.call parent_event_id = wakeId for sub-span pairing', async () => {
+    // Adapter that emits one tool.call via onProgress, then exits.
+    class ProgressAdapter implements Adapter {
+      readonly id = 'mock';
+      async health(): Promise<{ ok: boolean }> {
+        return { ok: true };
+      }
+      async spawn(req: SpawnRequest): Promise<SpawnResult> {
+        req.onProgress?.({
+          kind: 'tool_use',
+          summary: 'Bash test command',
+          tool: 'Bash',
+          elapsed_ms: 42,
+        });
+        // Wait one tick so the writer flushes the tool.call before the
+        // dispatcher writes agent.stop (preserves transcript order).
+        await new Promise((r) => setTimeout(r, 10));
+        return { exitCode: 0, stdout: '', stderr: '', durationMs: 50 };
+      }
+    }
+    const adapter = new ProgressAdapter();
+    const deps = await makeTimeoutDeps(adapter, 1000);
+    await dispatch({ ...spawnEffect, adapter: adapter.id }, deps);
+
+    const events = await readEvents(deps.transcriptPath);
+    const wake = events.find((e) => e.kind === 'agent.wake');
+    const toolCall = events.find((e) => e.kind === 'tool.call');
+    expect(wake?.id).toBeDefined();
+    expect(toolCall?.parent_event_id).toBe(wake?.id);
+  });
 });
 
 describe('dispatcher — G-C length bias firewall (verifier-only)', () => {

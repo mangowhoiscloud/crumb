@@ -413,7 +413,12 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
       // 0/6 wake events had model in 01KQV4CC. Now matches the
       // spawn-call path (line ~556) which already applied the fallback.
       const wakeModel = binding?.model ?? fallbackBinding?.model;
-      await deps.writer.append({
+      // PR-LeakAudit-O7 — capture the wake event's id so each tool.call
+      // emitted during this spawn carries `parent_event_id = wakeId`.
+      // Pre-fix 0/126 tool.call events had a parent backref in 01KQV4CC,
+      // so Studio's waterfall couldn't pair sub-bars to their owning
+      // span and OTel export emitted orphaned tool.call traces.
+      const wakeMessage = await deps.writer.append({
         session_id: deps.sessionId,
         from: effect.actor,
         kind: 'agent.wake',
@@ -433,6 +438,7 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
             : {}),
         },
       });
+      const wakeId = wakeMessage.id;
 
       // v0.2.0/v0.3.1 per_spawn_timeout: AbortController fires SIGTERM via the
       // adapter's signal handler. See `setupSpawnTimers` for the two-timer
@@ -610,6 +616,12 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
                 from: effect.actor,
                 kind: 'tool.call',
                 body: evt.summary,
+                // PR-LeakAudit-O7 — backref to the spawn's agent.wake event.
+                // Studio waterfall pairs tool.call sub-bars to their owning
+                // span via this field; OTel export uses it as the GenAI
+                // parent-span attribute. wakeId comes from the await'd
+                // writer.append above (line ~414).
+                parent_event_id: wakeId,
                 data: {
                   tool_kind: evt.kind,
                   ...(evt.tool ? { tool: evt.tool } : {}),
