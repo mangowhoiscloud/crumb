@@ -136,6 +136,14 @@ export function buildCodexArgs(req: SpawnRequest): string[] {
     req.sessionDir,
     '--skip-git-repo-check', // session dirs aren't git repos; codex refuses without this
     '--full-auto', // skip confirmation prompts
+    // v0.5 PR-XProvider — emit JSONL stream events to stdout so the studio
+    // can render live progress (tool_call / agent_reasoning / usage) for
+    // codex actors the same way it does for claude. Without this codex
+    // prints human-readable text only, parseCodexStreamProgress finds no
+    // JSON lines, and the studio swimlane / waterfall / cost strip stay
+    // dark until the spawn closes (regression seen in 01KQS37Z capybara
+    // run when builder=codex).
+    '--json',
   ];
   if (req.model) {
     args.push('--model', req.model);

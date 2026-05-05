@@ -26,6 +26,8 @@ describe('buildCodexArgs', () => {
     expect(args).toContain('/tmp/sess');
     expect(args).toContain('--skip-git-repo-check');
     expect(args).toContain('--full-auto');
+    // PR-XProvider — JSONL streaming so studio can render live progress
+    expect(args).toContain('--json');
     // positional prompt is the last arg
     expect(args[args.length - 1]).toContain('Begin your turn now');
   });
@@ -83,8 +85,9 @@ describe('buildCodexArgs', () => {
     const modelIdx = args.indexOf('--model');
     const effortIdx = args.indexOf('-c');
     const promptIdx = args.length - 1;
-    // base flags (exec, --cd, value, --skip-git-repo-check, --full-auto) — 5 entries before model
-    expect(modelIdx).toBe(5);
+    // base flags (exec, --cd, value, --skip-git-repo-check, --full-auto, --json)
+    // — 6 entries before model
+    expect(modelIdx).toBe(6);
     // model + value pair (2 entries) → effort flag at modelIdx + 2
     expect(effortIdx).toBe(modelIdx + 2);
     // effort + value pair (2 entries) → prompt at effortIdx + 2
