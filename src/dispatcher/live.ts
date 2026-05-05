@@ -171,9 +171,9 @@ function inferBindingFromAdapter(
     case 'codex-local':
       return { harness: 'codex', provider: 'openai', model: 'gpt-5.5-codex' };
     case 'gemini-local':
-      return { harness: 'gemini-cli', provider: 'google', model: 'gemini-3-1-pro' };
+      return { harness: 'gemini-cli', provider: 'google', model: 'gemini-3.1-pro-preview' };
     case 'gemini-sdk':
-      return { harness: 'gemini-sdk', provider: 'google', model: 'gemini-3-1-pro' };
+      return { harness: 'gemini-sdk', provider: 'google', model: 'gemini-3.1-pro-preview' };
     case 'mock':
       return { harness: 'mock', provider: 'none', model: 'fixture-v1' };
     default:

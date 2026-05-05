@@ -89,7 +89,7 @@ const ADAPTERS: Omit<AdapterStatus, 'installed' | 'authenticated' | 'version'>[]
     id: 'gemini-cli-local',
     display_name: 'Gemini CLI',
     binary: 'gemini',
-    models: ['gemini-3-1-pro', 'gemini-2-5-pro'],
+    models: ['gemini-3.1-pro-preview', 'gemini-2-5-pro'],
     install_hint: 'npm i -g @google/gemini-cli',
     // Dual auth: Google OAuth via `gemini` /auth, OR API key via env.
     // gemini-cli's own resolution prefers env when both exist, so we
@@ -104,7 +104,7 @@ const ADAPTERS: Omit<AdapterStatus, 'installed' | 'authenticated' | 'version'>[]
     id: 'gemini-sdk',
     display_name: 'Gemini SDK (video Part)',
     env_var: 'GEMINI_API_KEY',
-    models: ['gemini-3-1-pro'],
+    models: ['gemini-3.1-pro-preview'],
     install_hint:
       'export GEMINI_API_KEY=…  (or GOOGLE_API_KEY)  (get one at https://aistudio.google.com/apikey)',
   },

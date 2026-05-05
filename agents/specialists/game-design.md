@@ -492,7 +492,7 @@ metadata:
   deterministic: false                    # ★ LLM output — replay reads cached
   cache_key: <sha256(video_ref + model + prompt_version)>
   provider: google
-  model: gemini-3-1-pro
+  model: gemini-3.1-pro-preview
   evidence_kind: video
 ```
 

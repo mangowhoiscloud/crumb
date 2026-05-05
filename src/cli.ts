@@ -971,12 +971,12 @@ async function writeProjectPin(cwd: string, label?: string): Promise<void> {
  * `crumb model` — interactive blessed UI to edit per-actor model + effort + provider activation.
  *
  * Reads/writes .crumb/config.toml. Defaults to all high-end models (claude-opus-4-7,
- * gpt-5.5-codex, gemini-3-1-pro) + effort=high + all 3 local providers enabled.
- * Gemini IDs accept both dot ("gemini-3.1-pro") and dash ("gemini-3-1-pro") forms.
+ * gpt-5.5-codex, gemini-3.1-pro-preview) + effort=high + all 3 local providers enabled.
+ * Gemini IDs accept both dot ("gemini-3.1-pro") and dash ("gemini-3.1-pro-preview") forms.
  *
  *   crumb model               interactive TUI (Tab cycle / ↑↓ model / ←→ effort / h harness / p providers)
  *   crumb model --show        print current config and exit
- *   crumb model --apply "<NL instruction>"   apply natural-language change ("verifier 모델을 gemini-3-1-pro 로")
+ *   crumb model --apply "<NL instruction>"   apply natural-language change ("verifier 모델을 gemini-3.1-pro-preview 로")
  */
 async function cmdModel(args: ParsedArgs): Promise<void> {
   // --root: repo path that holds .crumb/config.toml. Default process.cwd().
@@ -1489,7 +1489,7 @@ Flags (run):
   --bind <actor>=<harness>[:<model>]
                       v0.5 PR-Bindings — per-actor override (repeatable).
                       Highest-priority above .crumb/config.toml + preset.
-                      e.g. --bind builder=codex --bind verifier=gemini-cli:gemini-3-1-pro
+                      e.g. --bind builder=codex --bind verifier=gemini-cli:gemini-3.1-pro-preview
                       Without --preset: synthesizes a "bindings-only" preset
                       where named actors are overridden, others stay ambient.
   --genre <profile>   v0.4: pre-select genre profile. one of:

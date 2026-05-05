@@ -217,13 +217,13 @@ describe('stampEnvMetadata', () => {
     const out = stampEnvMetadata(baseDraft(), {
       CRUMB_HARNESS: 'gemini-cli',
       CRUMB_PROVIDER: 'google',
-      CRUMB_MODEL: 'gemini-3-1-pro',
+      CRUMB_MODEL: 'gemini-3.1-pro-preview',
       CRUMB_BUILDER_PROVIDER: 'openai',
     });
     expect(out.metadata).toMatchObject({
       harness: 'gemini-cli',
       provider: 'google',
-      model: 'gemini-3-1-pro',
+      model: 'gemini-3.1-pro-preview',
       cross_provider: true,
     });
   });

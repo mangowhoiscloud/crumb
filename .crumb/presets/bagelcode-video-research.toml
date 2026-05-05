@@ -40,7 +40,7 @@ sandwich = "agents/planner-lead.md"
 sandwich = "agents/researcher.md"
 harness  = "gemini-sdk"
 provider = "google"
-model    = "gemini-3-1-pro"
+model    = "gemini-3.1-pro-preview"
 
 # builder: 명시 없음 → ambient (Claude Code if entry, Codex if entry, etc.)
 [actors.builder]

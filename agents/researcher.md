@@ -12,7 +12,7 @@ description: >-
   video case to a minimal gemini-sdk adapter (~270 LOC, scope-limited to video Part
   construction); non-video research falls through to claude-local for text-only path.
 actor: researcher
-provider_hint: pickAdapter routes video → gemini-sdk (Gemini 3.1 Pro, structured fileData Part). Non-video → claude-local. bagelcode-video-research preset pins `gemini-sdk / google / gemini-3-1-pro` explicitly.
+provider_hint: pickAdapter routes video → gemini-sdk (Gemini 3.1 Pro, structured fileData Part). Non-video → claude-local. bagelcode-video-research preset pins `gemini-sdk / google / gemini-3.1-pro-preview` explicitly.
 inline_skills:
   - skills/verification-before-completion.md
 inline_specialists:
@@ -31,7 +31,7 @@ A new outer actor in the v0.3.0 split. Runs between planner-lead's step.concept 
 
 | | |
 |---|---|
-| **Role** | Evidence-extractor specialist (video understanding via Gemini 3.1 Pro + native YouTube URL OR text-only fallback). Runs at `claude-opus-4-7 / effort=high` by default; `--preset bagelcode-cross-3way` swaps to `gemini-cli + gemini-3-1-pro` for video path. |
+| **Role** | Evidence-extractor specialist (video understanding via Gemini 3.1 Pro + native YouTube URL OR text-only fallback). Runs at `claude-opus-4-7 / effort=high` by default; `--preset bagelcode-cross-3way` swaps to `gemini-cli + gemini-3.1-pro-preview` for video path. |
 | **Goal** | Emit 1–8 `kind=step.research.video` events (one per observed mechanic) + a single `kind=step.research` synthesis tying mechanics to design lessons. When `data.video_refs` is empty → text-only path: 3 references × 3 lessons. |
 | **Reads** | `kind=goal` (`data.video_refs`) + `kind=step.concept` (the just-locked concept) + `agents/specialists/game-design.md` (§1 envelope + §2 forbidden for envelope-aware extraction filter, §3 video evidence schema for output shape). **DOES NOT** read prior `step.design / build / judge.score` — output flows back to planner who consumes it during step.design. |
 | **Writes** | `step.research.video` × N + `step.research` + `handoff.requested(to=planner-lead)`. NEVER writes artifacts under `artifacts/`. |
@@ -174,7 +174,7 @@ metadata:
   deterministic: false             # ★ LLM output, not reproducible
   cache_key: sha256(video_ref + model + prompt_version)
   provider: google
-  model: gemini-3-1-pro
+  model: gemini-3.1-pro-preview
   evidence_kind: video
 ```
 

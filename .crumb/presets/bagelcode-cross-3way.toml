@@ -62,7 +62,7 @@ model    = "gpt-5.5-codex"
 sandwich = "agents/verifier.md"
 harness  = "gemini-cli"
 provider = "google"
-model    = "gemini-3-1-pro"
+model    = "gemini-3.1-pro-preview"
 
 # PR-Prune-2: builder-fallback actor removed. circuit OPEN handling now swaps
 # adapter_override.builder = 'claude-local' on the same builder actor, so a

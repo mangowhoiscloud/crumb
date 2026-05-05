@@ -63,7 +63,7 @@ import { TranscriptWriter } from '../transcript/writer.js';
 import { readAll } from '../transcript/reader.js';
 import type { Message } from '../protocol/types.js';
 
-const DEFAULT_MODEL = 'gemini-3-1-pro';
+const DEFAULT_MODEL = 'gemini-3.1-pro-preview';
 const PROMPT_VERSION = 'v0.5-researcher@v2';
 
 const RETRY_MAX_ATTEMPTS = 4;

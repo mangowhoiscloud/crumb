@@ -302,9 +302,9 @@ export function applyNlInstruction(repoRoot: string, instruction: string): strin
     }
   }
 
-  // Per-actor model: "verifier 모델을 gemini-3-1-pro 로", "set builder model to gpt-4o-mini",
+  // Per-actor model: "verifier 모델을 gemini-3.1-pro-preview 로", "set builder model to gpt-4o-mini",
   // "verifier 모델을 gemini-3.1-pro 로" (dot/dash forms are aliased — the catalog mixes
-  // both: gemini-2.5-pro uses dots, gemini-3-1-pro uses dashes — we normalize on both
+  // both: gemini-2.5-pro uses dots, gemini-3.1-pro-preview uses dashes — we normalize on both
   // sides of the compare so the user can type whichever form is muscle-memory).
   const normalizedLower = normalizeModelIds(lower);
   for (const actor of ACTORS) {
@@ -312,7 +312,16 @@ export function applyNlInstruction(repoRoot: string, instruction: string): strin
     for (const provider of Object.keys(MODEL_CATALOG)) {
       for (const model of MODEL_CATALOG[provider as keyof typeof MODEL_CATALOG]) {
         const normalizedModel = normalizeModelIds(model.toLowerCase());
-        if (normalizedLower.includes(normalizedModel)) {
+        // PR-VideoFlow-Round2 — accept user input that omits the `-preview`
+        // suffix (e.g. "gemini-3.1-pro" → matches catalog `gemini-3.1-pro-preview`).
+        // The Vertex AI / Gemini Developer API canonical IDs all carry the
+        // suffix, but users typing the marketing name muscle-memory shouldn't
+        // need to know that. Substring match against the suffix-stripped
+        // variant in addition to the full catalog string.
+        const stripped = normalizedModel.replace(/-preview$/, '');
+        const matched =
+          normalizedLower.includes(normalizedModel) || normalizedLower.includes(stripped);
+        if (matched) {
           const harness = providerToHarness(provider as keyof typeof MODEL_CATALOG);
           // Save the canonical catalog form, not the normalized form.
           config = {
@@ -344,7 +353,7 @@ function providerToHarness(provider: keyof typeof MODEL_CATALOG): Harness {
 
 /**
  * Normalize Google Gemini model IDs for substring matching — collapse `<digit>.<digit>`
- * into `<digit>-<digit>`. The catalog itself mixes the two forms (gemini-3-1-pro is
+ * into `<digit>-<digit>`. The catalog itself mixes the two forms (gemini-3.1-pro-preview is
  * dash, gemini-2.5-pro is dot), so we apply this normalization to both sides of the
  * compare. The canonical catalog form is preserved when writing back to config.
  */
