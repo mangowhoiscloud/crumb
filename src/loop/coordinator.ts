@@ -268,10 +268,7 @@ export async function runSession(opts: RunOptions): Promise<{ state: CrumbState 
     // re-entry replay the kind=done that the reducer set state.done=true
     // for stayed sticky → drainReduce's outer `while (!state.done)` never
     // entered → no spawn → silent finish. (See user smoke 01KQVSE9PC.)
-    if (
-      (event.kind === 'user.resume' || event.kind === 'user.intervene') &&
-      state.done
-    ) {
+    if ((event.kind === 'user.resume' || event.kind === 'user.intervene') && state.done) {
       state = { ...state, done: false };
     }
     state = reduce(state, event).state;
