@@ -91,7 +91,7 @@ Surfaces consuming the tokens:
 
 - **ProviderMix panel** (ServiceMap.tsx) — bar segment fill, legend dot, label color ✅ shipped
 - **WaterfallTrace** span border `--provider-*` per resolved provider, actor color stays as fill ✅ shipped (PR #244, 2026-05-05)
-- **Swimlane** lane-row left-border (4px stripe per spawn's resolved provider) — pending
+- **Waterfall Swimlane** lane-row 4px left-stripe in the actor's most-recent spawn's provider color ✅ shipped (PR #248, 2026-05-06)
 - **CostStrip** stacked-area fills (semi-transparent at 60%) — panel not built yet
 - **Sankey** edge stroke + provider node fill — panel not built yet
 

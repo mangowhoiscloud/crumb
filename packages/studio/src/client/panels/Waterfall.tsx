@@ -277,15 +277,25 @@ export function Waterfall(_props: IDockviewPanelProps) {
             gap: 4,
           }}
         >
-          {lanes.map(({ actor, groups }) => (
-            <ChipLane
-              key={actor}
-              actor={actor}
-              groups={groups}
-              sessionId={sessionId}
-              cascade={cascade}
-            />
-          ))}
+          {lanes.map(({ actor, groups, spans: laneSpans }) => {
+            // Wiki §O5 — left-border in the actor's most-recent spawn's
+            // provider color. Same actor across spawns picks up the
+            // CURRENT provider, so a session that swaps builders mid-run
+            // (e.g. circuit-OPEN claude-local fallback) shows the swap
+            // visually. null when the actor has no spans yet (chips only).
+            const lastProvider =
+              laneSpans.length > 0 ? (laneSpans[laneSpans.length - 1]!.provider ?? null) : null;
+            return (
+              <ChipLane
+                key={actor}
+                actor={actor}
+                groups={groups}
+                sessionId={sessionId}
+                cascade={cascade}
+                provider={lastProvider}
+              />
+            );
+          })}
         </div>
       </div>
     </div>
@@ -480,11 +490,14 @@ function ChipLane({
   groups,
   sessionId,
   cascade,
+  provider,
 }: {
   actor: string;
   groups: ChipGroup[];
   sessionId: string;
   cascade: boolean;
+  /** Wiki §O5 — provider of the actor's most-recent spawn for the lane left-border. null = no spans yet (neutral). */
+  provider: string | null;
 }) {
   // Determine the lane's "fresh" chip — the chip that holds the
   // single most-recent unread event in this lane. Each chip keeps its
@@ -509,9 +522,18 @@ function ChipLane({
         gap: 'var(--space-3)',
         alignItems: 'center',
         borderBottom: '1px solid var(--hairline-soft)',
+        // Wiki §O5 — 4px left-stripe in the actor's most-recent spawn's
+        // provider color. Operator scanning a cross-3way session for
+        // "which lane is on Anthropic" / "which switched to mock" gets
+        // a per-row visual without reading tooltips. Falls back to
+        // hairline when provider is null (legacy session / no spawn).
+        borderLeft: provider
+          ? `4px solid var(--provider-${provider}, var(--hairline))`
+          : '4px solid var(--hairline-soft)',
+        paddingLeft: 6,
         // Top padding holds the chip badge (top: -7) so it doesn't bleed
         // into the previous row. Bottom padding leaves room for hover.
-        padding: '12px 0 6px',
+        padding: '12px 0 6px 6px',
       }}
     >
       <ActorLabel actor={actor} />
