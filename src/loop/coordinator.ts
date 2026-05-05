@@ -126,8 +126,18 @@ export interface RunOptions {
 // a complete spec→build→qa→verifier loop a full hour, with the soft hook at
 // 50min so the user gets a budget warning before the cap fires. Override
 // via CRUMB_WALL_CLOCK_HOOK_MS / CRUMB_WALL_CLOCK_HARD_MS for short demos.
-const WALL_CLOCK_HOOK_MS_DEFAULT = Number(process.env.CRUMB_WALL_CLOCK_HOOK_MS) || 50 * 60 * 1000;
-const WALL_CLOCK_HARD_MS_DEFAULT = Number(process.env.CRUMB_WALL_CLOCK_HARD_MS) || 60 * 60 * 1000;
+// PR-VideoFlow-Round2 (2026-05-05): wall-clock cap raised 60min → 5h
+// after Profile D / Three.js multi-file builds were observed thrashing
+// against the prior 30-min cap (now mid-build kill) and the 60-min cap
+// fired before the verifier could complete a CourtEval round on the
+// 28-file HSR smoke (transcript 01KQVSE9PC). 5h is the cap, 4h soft hook
+// → user gets a budget warning before the floor. Override per-session via
+// CRUMB_WALL_CLOCK_HOOK_MS / CRUMB_WALL_CLOCK_HARD_MS env vars (CI / demos
+// set both lower for short runs).
+const WALL_CLOCK_HOOK_MS_DEFAULT =
+  Number(process.env.CRUMB_WALL_CLOCK_HOOK_MS) || 4 * 60 * 60 * 1000;
+const WALL_CLOCK_HARD_MS_DEFAULT =
+  Number(process.env.CRUMB_WALL_CLOCK_HARD_MS) || 5 * 60 * 60 * 1000;
 
 export async function runSession(opts: RunOptions): Promise<{ state: CrumbState }> {
   await mkdir(opts.sessionDir, { recursive: true });
