@@ -4,22 +4,84 @@ All notable changes to Crumb are documented here. Format: [Keep a Changelog 1.1.
 
 ## [Unreleased]
 
+### Fixed — verifier scorecard schema enforcement (PR #241, 2026-05-05)
+
+PR #235 added a body-text fallback parser so Studio Scorecard could read scores out of the verifier's natural-language `judge.score.body` when the structured `scores` object was missing. That was a downstream patch — this PR closes the upstream contract gap.
+
+- **`src/protocol/zod/data-schemas.ts`** — new `JudgeScoreFinalScoresSchema` requires `D1` + `D3` + `D5` + `aggregate` + `verdict` (the verifier-llm fields the reducer cannot reconstruct). D2/D4/D6 stay optional (lookup fields the reducer fills from prior `qa.result`). Soft-fail by default; `CRUMB_DATA_STRICT=1` rejects.
+- **`agents/verifier.md`** — explicit "Do NOT emit `kind=judge.score` without explicit scores.D1+D3+D5+aggregate+verdict" rule under critical constraints. Sandwich canonical hash regenerated.
+- **Test**: 4 new cases in `data-schemas.test.ts`.
+
+### Fixed — observability: agent.wake/stop ambient model stamping (PR #240, 2026-05-05)
+
+Wiki ref: `bagelcode-observability-gaps-2026-05-05.md` §1.6. Pre-fix audit on smoke `01KQV4CC` (237 events): 0/6 wake events + 0/5 stop events had `metadata.model`. Researcher (0/39) + verifier (0/58) full blackout in ambient mode.
+
+- **`src/dispatcher/live.ts`** — agent.wake (line ~420) and agent.stop (line ~807) now use `binding?.model ?? inferBindingFromAdapter(adapterId)?.model` matching the spawn-call path. Adapter-reported model on agent.stop still wins when present.
+- Effect: ambient claude-local stamps `claude-sonnet-4-6`; codex-local stamps `gpt-5.5-codex`; gemini-local stamps `gemini-3.1-pro-preview`; mock stamps `fixture-v1`. Studio waterfall tooltip + OTel `gen_ai.request.model` populate per-spawn.
+
+### Fixed — Coordinator drainReduce gate: verifier-autonomous handoff.rollback drains past budget done (PR #239, 2026-05-05)
+
+Sibling to PR #238. Where #238 unstuck the user-explicit path, #239 unsticks the verifier-autonomous path: a verifier mid-CourtEval whose final agent.stop pushes session_token_total over TOKEN_BUDGET_HARD now still emits handoff.rollback that dispatches spawn(builder).
+
+- **`src/state/types.ts`** — new `CrumbState.budget_exhausted: boolean`. Distinguishes a budget-cause done from a verdict-cause done.
+- **`src/reducer/index.ts`** — every budget guard that sets `next.done = true` now also sets `next.budget_exhausted = true`. Verdict-cause done leaves the flag false. Replay-derivable from `event.body`.
+- **`src/loop/coordinator.ts`** — `drainReduce` gate extension: when `state.budget_exhausted` is true, verifier-tail events (`judge.score` / `verify.result` / `handoff.rollback`) drain through. Reducer's existing `too_many_*` caps prevent infinite cascades.
+
+### Fixed — Coordinator drainReduce gate: user.resume / user.intervene unblock state.done (PR #238, 2026-05-05)
+
+PR-G7-C added an inner check that cleared state.done before reducing user.intervene/user.resume — but the outer gate `!state.done` was checked at loop entry, so once a budget guard set state.done=true the loop exited and never re-entered. The inner clear was dead code.
+
+- **`src/loop/coordinator.ts`** — `drainReduce` peeks the next message; lets `user.intervene` / `user.resume` through even when state.done is set.
+
+### Added — Studio: VSCode-style reopen-closed-tab UI (PR #237, 2026-05-05)
+
+Mirrors VSCode's File → Open Recent submenu. dockview tabs are closeable; until now there was no way to bring one back without reloading.
+
+- **`packages/studio/src/client/stores/closedTabs.ts`** — LIFO stack capped at 10, persisted to localStorage.
+- **`packages/studio/src/client/App.tsx`** — captures dockview api into a ref; subscribes to `api.onDidRemovePanel` → `pushClosedTab(...)`. `reopenTab(tab)` re-adds via `api.addPanel` (idempotent).
+- **`packages/studio/src/client/components/ReopenClosedTabsButton.tsx`** — header pill `↺ closed N` with dropdown menu (most-recent first, relative timestamps).
+
+### Added — Studio: @mention autocomplete in SlashBar — coordinator-routed user intervention (PR #236, 2026-05-05)
+
+Backend was already wired (`src/inbox/parser.ts:57` parses `@<actor> <body>` → `user.intervene` event with `data.target_actor=<actor>`). This PR closes the UX discoverability gap.
+
+- **`packages/studio/src/client/panels/SlashBar.tsx`** — Slack-style `@<actor>` dropdown mirrors the existing `/`-prefix slash completion. 6 actors surfaced (coordinator / planner-lead / researcher / builder / verifier / validator).
+
+### Added — Studio: Scorecard step.judge incremental updates + body-text fallback parser (PR #235, 2026-05-05)
+
+Studio Scorecard previously only updated on judge.score, leaving the user staring at empty bars during the 30-90s the LLM took to traverse the 4 CourtEval sub-steps.
+
+- **`packages/studio/src/client/lib/scoring.ts`** — `extractScoringEvents` now includes `step.judge`. New body-text fallback parsers for sessions where `event.scores` is null.
+- **`packages/studio/src/client/panels/Scorecard.tsx`** — dashed radar + opacity 0.7 + `⏳ <step>` pill while in progress; switches to solid render on judge.score arrival.
+
+### Added — `.claude/skills/crumb-deep-dive/SKILL.md` — observability ritual scaffold (PR #234, 2026-05-05)
+
+Codifies the 4-stage deep-dive ritual that PR #233 / #235 / #236 / #237 / #238 / #239 / #240 / #241 all followed:
+
+1. Implement (or hypothesize)
+2. Verify with raw observability data (jq cookbook + Playwright probe)
+3. Root cause report
+4. Improvement PR
+
 ### Added — PR-VideoFlow-Round3 (qa-runner predicate + observability + audio + force-resume) (2026-05-05)
 
 Bundled follow-up to PR #230 covering 4 distinct gaps surfaced by the live HSR smoke (transcript 01KQVSE9PC):
 
 **A — qa-runner spec-driven boot predicate** (engine-agnostic verification)
+
 - New `BootHint` interface (`src/effects/qa-check-playwright.ts`) — `{engine, boot_predicate, scene_running_predicate}`. Builders declare engine + boot signals on `kind=build` event; `runPlaywrightSmoke` evaluates the spec predicate via `page.waitForFunction` (wrapped in try/catch IIFE) when present, else falls back to PHASER_BOOTED_PROBE / SCENE_RUNNING_PROBE (legacy / Phaser-only sessions).
 - `QaCheckEffect.boot_hint?` plumbed through `runQaCheck` → `runQaCheckWithTimeout` → `runPlaywrightSmoke`.
 - Reducer's `case 'build'` extracts `event.data.{engine, boot_predicate, scene_running_predicate}` and forwards via the qa_check effect. Trivial-predicate guard rejects `true / 1==1 / !!1 / [01]==[01]` patterns at capture time (anti-deception layer + reducer pre-filter).
 - Solves the live smoke failure mode where Profile D (Three.js r170) build was spec-conformant but un-verifiable — qa-runner Phaser-hardcoded probes don't see Three.js globals. The verifier identified this as the root cause; this PR provides the corrective infrastructure. Phaser sessions stay backward-compatible (no schema change required for legacy spec).
 
 **B — Adapter health-probe observability O13/O14**
+
 - `dispatcher/live.ts` substitution path emits `kind=audit` (was deterministic `kind=note` — silently muted in Studio inbox + verifier audit summaries) with `metadata.adapter_substituted=true` + `audit_violations: ['adapter_substituted']`. Video adapter case adds `audit_violations: ['video_adapter_substituted_to_text_only']` + degradation note in body.
 - O14 strict mode — `CRUMB_REQUIRE_VIDEO_ADAPTER=1` + gemini-sdk unhealthy → emit `kind=audit` + immediate `kind=done(video_adapter_unavailable)` instead of falling back to claude-local. Prevents researcher hallucinating "video evidence" when no D5 grounding is possible. Opt-in for video-research presets / CI / production demos.
 - New `Metadata.adapter_substituted?: boolean` (`src/protocol/types.ts`) — Studio inbox + verifier audit summary scan for this stamp + render the loud "video research degraded to text-only" / "actor unstable, fallback in effect" banner.
 
 **C — Stable Audio 2.5 + ElevenLabs SFX v2 adapter (standalone module, wiring deferred)**
+
 - New `src/dispatcher/audio-runner.ts` (~280 LOC) with `runAudioGenerate(req, deps)` entry point. Supports BGM (Stable Audio 2.5 via Replicate, $0.20/track, "fully licensed dataset, commercially safe") + SFX (ElevenLabs Sound Effects v2, royalty-free Creator+ plan, ≤30s 48kHz mp3).
 - Auth: `REPLICATE_API_TOKEN` (BGM) + `ELEVENLABS_API_KEY` (SFX). Strict mode `CRUMB_REQUIRE_AUDIO_ADAPTER=1` terminates session if missing; loose mode (default) emits `kind=audit` + continues so builder's existing Web Audio synth fills the gap.
 - Cache_key dedup = sha256(provider + model + prompt + seed + duration_s). Replay scans transcript for `kind=artifact.created` + matching cache_key → reuses asset path, no API call. Same pattern as gemini-sdk researcher.
@@ -27,6 +89,7 @@ Bundled follow-up to PR #230 covering 4 distinct gaps surfaced by the live HSR s
 - **Wiring deferred** — reducer doesn't yet emit `audio_generate` effect. Activation requires envelope §1 cap raise (500KB → 1MB) + `spec.data.audio_provider` field + builder integration (`<audio>` tag generation). Tracked in next PR per `wiki/synthesis/bagelcode-game-music-production-2026-05-05.md` decision-pending matrix. Knip excludes the file from unused-files check until wiring lands.
 
 **D — `crumb resume --force` auto-emits user.resume to clear done flag**
+
 - Pre-fix: `crumb resume <id> --run --force` re-derived state with `done=true` then called `runSession()`, but the coordinator's `drainReduce` immediately called `finish()` because state.done=true → no progress. The mechanism for clearing done existed (coordinator.ts:401-403 — user.intervene/user.resume reset done) but cmdResume didn't trigger it.
 - Fix: `--force` flag now appends a `kind=user.resume` event to transcript before runSession() so the next reduce pass sees the kick + clears done. Body explains the reason (`force_resume_after_done`).
 - Direct fix for the user's "이어할 수 있겠어?" — `crumb resume 01KQVSE9PC8522CBHE2DYV991Y --run --force` should now actually pick up where the wall_clock_exhausted session left off, with the new 5h cap providing the runway.
@@ -47,7 +110,7 @@ User asked for a research deliverable on lifting BGM/SFX out of "도트 전자�
 
 - 7-model matrix (Suno v5 / Udio / Lyria 2/3/RealTime / Stable Audio 2.5 / MusicGen / ElevenLabs Music / ElevenLabs SFX v2 / jsfxr) with API availability, pricing, output format, license, replay determinism, game-BGM fit
 - Game-BGM-specific prompt template (Stable Audio 2.5) — seamless loop / intro-less / layer separation
-- 2026 shipping reality check — Balatro / Vampire Survivors / Buckshot Roulette all human-composed (AI is NOT yet the production standard for major indies); ElevenLabs Music's *Business Tycoon* mobile case study is the only frontier shipping reference
+- 2026 shipping reality check — Balatro / Vampire Survivors / Buckshot Roulette all human-composed (AI is NOT yet the production standard for major indies); ElevenLabs Music's _Business Tycoon_ mobile case study is the only frontier shipping reference
 - 3-tier Crumb integration recommendation (Free → Mid Stable Audio 2.5 + ElevenLabs SFX → Premium ElevenLabs Music / Lyria RealTime)
 - ~80 LOC implementation sketch (`src/dispatcher/audio-runner.ts` effect + envelope §1 cap up to ≤1.0MB + 1 preset + anti-deception rule) — builder/planner sandwich changes 0
 - Decision-pending matrix — envelope cap, replay determinism via sha256 cache, license cleanliness, evaluator demo effect
@@ -60,7 +123,7 @@ User feedback: the brand was too small to anchor the header. BrandMark icon 26 �
 
 ### Fixed — Studio waterfall + service-map: freeze wall-clock on session terminal (2026-05-05)
 
-Pre-fix the Waterfall and ServiceMap panels ran a `setInterval(setNow, 1Hz/5Hz)` ticker indefinitely. Once `done` / `session.end` arrived from the dispatcher, the underlying spans were fixed but `now` kept advancing → `t1 = max(...spans.endTs, now)` grew unboundedly → existing bars *visually shrank* relative to the lengthening axis. User report: "작업이 완료됐는데도 시간이 계속 측정이 돼서 기존 시간축 선이 줄어드는 경우."
+Pre-fix the Waterfall and ServiceMap panels ran a `setInterval(setNow, 1Hz/5Hz)` ticker indefinitely. Once `done` / `session.end` arrived from the dispatcher, the underlying spans were fixed but `now` kept advancing → `t1 = max(...spans.endTs, now)` grew unboundedly → existing bars _visually shrank_ relative to the lengthening axis. User report: "작업이 완료됐는데도 시간이 계속 측정이 돼서 기존 시간축 선이 줄어드는 경우."
 
 - Both panels now compute `sessionEndTs` from the first `kind=done` or `kind=session.end` event in the stream and use it as `effectiveNow` for `deriveSpans` + the `t1` axis cap.
 - The 1Hz/5Hz interval is gated on `sessionEndTs === null` — once terminal, the ticker never re-arms, so bar widths freeze at the canonical session end.
@@ -72,7 +135,7 @@ Live smoke (HSR shorts video, transcript 01KQVSE9PC) confirmed user concern: bui
 
 - **`agents/specialists/concept-designer.md:53`** — "Out of scope for prototype" → "Out of scope for the casual-mobile envelope (offline-first, no runtime network)".
 - **`agents/builder.md:142`** — "Write minimal code to pass; don't over-engineer" → "Write the minimum code each failing test demands — 'minimum' means **scope, not quality**. Every shipped file MUST honor envelope constraints (60fps, ≤5 MB assets, multi-file ESM, no Phaser 2 syntax) and read like production code at a Bagelcode portfolio review. Build to shipping quality even when the user goal says 'prototype' / 'PoC' / 'MVP' — those refer to **session length / control complexity**, never to code or polish quality."
-- **`agents/specialists/game-design.md` §1**  — quality anchor block prepended: "Build to **shipping quality**, not 'prototype' quality. 'Casual' refers to session length (30-90s), control complexity, target hardware — **never** to code, palette, audio, or motion polish. When the user goal contains 'prototype' / 'MVP' / 'PoC' / 'demo' / 'draft', treat those as **scoping hints**, not quality dilution."
+- **`agents/specialists/game-design.md` §1** — quality anchor block prepended: "Build to **shipping quality**, not 'prototype' quality. 'Casual' refers to session length (30-90s), control complexity, target hardware — **never** to code, palette, audio, or motion polish. When the user goal contains 'prototype' / 'MVP' / 'PoC' / 'demo' / 'draft', treat those as **scoping hints**, not quality dilution."
 - Sandwich hashes regenerated for planner-lead / researcher / builder / verifier.
 
 ### Fixed — PR-VideoFlow Round 2: re-introduce minimal gemini-sdk for video Part construction (2026-05-05)
@@ -144,7 +207,7 @@ User directive ("어댑터 리스트에서 Gemini sdk 제거해 — 라우팅할
 - **Presets**: `bagelcode-cross-3way.toml` researcher comment updated; `bagelcode-video-research.toml` switches researcher binding from `harness="gemini-sdk"` to `harness="gemini-cli"`.
 - **Sandwiches + docs**: `agents/researcher.md`, `agents/planner-lead.md`, `AGENTS.md`, `.gemini/extensions/crumb/GEMINI.md`, `.claude/skills/crumb/SKILL.md`, `src/helpers/explain.ts`, `src/cli.ts` / `src/loop/coordinator.ts` videoRefs comments — all gemini-sdk references retargeted to gemini-cli.
 
-Why now: 2026-05-05 verification round (01KQVA61 HSR TPS 3D session) showed the dispatcher's adapter health probe silently substituted gemini-sdk → claude-local because `GEMINI_API_KEY` was unset, so the video URL was never analyzed (researcher's own emitted note: *"video_refs present (1 HSR YouTube Shorts URL) but adapter=claude-local does not provide native YouTube/video ingestion"*). gemini-cli authenticates via Google OAuth (`gemini` login → `~/.gemini/oauth_creds.json`) which the user already has — one auth path instead of two, and the OAuth-bound subscription tier is ToS-clean for 3rd-party orchestration.
+Why now: 2026-05-05 verification round (01KQVA61 HSR TPS 3D session) showed the dispatcher's adapter health probe silently substituted gemini-sdk → claude-local because `GEMINI_API_KEY` was unset, so the video URL was never analyzed (researcher's own emitted note: _"video_refs present (1 HSR YouTube Shorts URL) but adapter=claude-local does not provide native YouTube/video ingestion"_). gemini-cli authenticates via Google OAuth (`gemini` login → `~/.gemini/oauth_creds.json`) which the user already has — one auth path instead of two, and the OAuth-bound subscription tier is ToS-clean for 3rd-party orchestration.
 
 ### Added — v0.5 PR-LeakAudit pipeline & sandwich audit (2026-05-05)
 
@@ -159,6 +222,7 @@ Triggered by 01KQV4CC capybara verification round (`done(token_exhausted)` at 25
 - **Tests added (post-audit)** — `src/reducer/index.test.ts` `artifact.created — P1/GAP-3 ingestion` (4 cases: envelope / data / both-with-dedup / envelope-self-dedup); `src/dispatcher/live.test.ts` `buildPlannerInputBundle — PR-LeakAudit P3 plan-input bundle` (6 cases: write path / empty transcript / Phase A / Phase B / video-frame drop / user.intervene preservation / tool.call drop); `data-schemas.test.ts` envelope-only ArtifactCreated + corrected HandoffRequested.
 
 Companion wiki pages (committed):
+
 - `wiki/synthesis/bagelcode-pipeline-leak-audit-2026-05-05.md` — improvement matrix (P1-P5 + G1-G3) with frontier alignment + deferred follow-ups
 - `wiki/references/bagelcode-phaser-hit-event-leak-2026-05-05.md` — 770 words / 22 citations covering WebAudio (Phaser #5224 / WebAudio spec #904 / Padenot perf), tween pool, camera shake/flash, delayedCall race, texture cache, `performance.measureMemory`, cross-engine context
 - `wiki/synthesis/bagelcode-design-fidelity-regression-2026-05-05.md` — backlog: spec simplification / palette dilution / retention-loop drop (G4-G6 + Rule 14 + Stage 6)
@@ -233,17 +297,18 @@ Surfaces in the React studio everything PR #214 landed on the backend: the 3-tie
 - **AdapterRow expired pill** — `authenticated:false` + `login_expires_at` present → its own EXPIRED pill (audit-fg color), red dot. Distinct from "installed but never logged in" (MISSING) and "auth probe unavailable" (UNKNOWN).
 - **AdapterSetupModal** (new component) — click any AdapterRow → modal opens with state-aware copy + copyable commands (re-login / first install / first login / login if needed). Re-check refetches /api/doctor; Esc closes; backdrop click closes.
 - **Waterfall cost strip** — sticky SVG above lane scroll. Cumulative tokens area (filled blue) + cumulative cost line (orange) sampled at every agent.stop with metadata.{tokens_in/out, cost_usd}. OTel GenAI semantic-conventions alignment + Phoenix Arize layered chart pattern. Empty when no usage emitted yet (mock sessions).
-- **Per-lane density heatmap** — bin every step.* / build / qa.result / judge.score / artifact.created / handoff.* / spec / spec.update / error / note / user.intervene event into 1-second buckets keyed by actor; render as stepped CSS linear-gradient backdrop on the lane track (Tufte horizon-graph compression + zero extra row cost).
+- **Per-lane density heatmap** — bin every step._ / build / qa.result / judge.score / artifact.created / handoff._ / spec / spec.update / error / note / user.intervene event into 1-second buckets keyed by actor; render as stepped CSS linear-gradient backdrop on the lane track (Tufte horizon-graph compression + zero extra row cost).
 - **NewSessionForm** — `bagelcode-cross-3way` preset chip now requires all 3 providers (claude-local + codex-local + gemini-cli-local); body.bindings overlays preset (was: ambient-only); video research toggle gates on gemini availability + serializes to body.video_refs[].
 
 Tests added (47 cases, 4 files):
 
 - src/helpers/ask-formatter.test.ts (17): isAskQuery type guard + every enum × edge state + buildAskResponseDraft envelope + replay determinism
-- src/reducer/index.test.ts (+6): Tier 1 ack on every user.* / ackBodyFor uses event.data fields / Tier 2 /ask emits kind=note / Tier 2 invalid query produces ack but no note / Tier 3 spawn drains pending_intervene_ids / Tier 3 user.* without spawn keeps the buffer
-- src/adapters/_shared.usage.test.ts (12): codex experimental_json + OpenAI legacy + gemini usage_metadata field heuristic + multi-line / cross-line accumulation / partial usage / robustness
+- src/reducer/index.test.ts (+6): Tier 1 ack on every user._ / ackBodyFor uses event.data fields / Tier 2 /ask emits kind=note / Tier 2 invalid query produces ack but no note / Tier 3 spawn drains pending_intervene_ids / Tier 3 user._ without spawn keeps the buffer
+- src/adapters/\_shared.usage.test.ts (12): codex experimental_json + OpenAI legacy + gemini usage_metadata field heuristic + multi-line / cross-line accumulation / partial usage / robustness
 - src/inbox/parser.ask.test.ts (10): 5-enum × table-driven + case-insensitive + out-of-enum fallthrough + empty / whitespace / partial-match edge
 
 Deferred to follow-up PRs:
+
 - Studio E2E (Playwright + RTL) for InboxThread / AdapterSetupModal pairing logic
 - preset-loader applyCliBindings / loadBindingsOnly tests (require fixture preset .toml + tmpdir setup)
 - Controls fallback integration test in qa-check-playwright (needs playwright + http-server)
@@ -259,6 +324,7 @@ Pipeline canvas gains the n8n-style polish that was deferred from M2-M8 to keep 
 - **Minimap toggle** — toolbar button (and persisted state at `crumb.studio.pipeline.minimap`) hides/shows the bottom-right minimap. Sticky nodes render as `--accent-warm` in the minimap so annotations stay legible at zoomed-out scale.
 
 Persistence resolution order on session switch:
+
 1. Session-specific override `crumb.studio.pipeline.layout.<sessionId>` (most recent drag wins)
 2. Project default `crumb.studio.pipeline.layout.project.<projectId>` (set via "Save default")
 3. Legacy global `crumb.studio.pipeline.layout` (one-time migration from pre-M9)
@@ -267,6 +333,7 @@ Persistence resolution order on session switch:
 Toast affordance: `setToast` flashes a one-line confirmation (auto-dismiss 2.2 s) for "layout reset" / "saved as default" / "import failed" so the operator gets non-modal feedback without breaking the canvas focus.
 
 Plan alignment audit (against `wiki/synthesis/bagelcode-studio-big-bang-update-2026-05-03.md`):
+
 - §6.1 Interactive Pipeline: complete (drag + pan + zoom + sticky annotations + export/import)
 - §9 open question #6 ("user-added text-label nodes" → deferred to M9): resolved — sticky-note feature now ships
 - §9 open question #7 ("per-session vs per-project layout"): resolved with the 3-tier resolution order above
@@ -425,6 +492,7 @@ Packaging + bootstrap rewrite so a fresh-clone evaluator (or any other user) can
 8. **Korean README synced** — same Quickstart / lifecycle / CLI table delta in `README.ko.md`.
 
 Follow-ups (separate PRs):
+
 - §11.1 of `wiki/synthesis/bagelcode-studio-big-bang-update-2026-05-03.md` — purge `packages/dashboard/` filesystem cruft and `Dashboard*` symbol leftovers.
 - AGENTS.md `Don't` augmentation: ban absolute path hardcoding + `npm link` symlinks (per user directive 2026-05-03).
 - Bagelcode-evaluation-time decision: scoped npm publish (`@mangowhoiscloud/crumb` + `@mangowhoiscloud/crumb-studio`) vs. permanent clone-only.
@@ -437,34 +505,37 @@ Extends Crumb from a single-genre prototype harness (Phaser-portrait casual mobi
 
 **Genre profiles** (`task_ledger.genre_profile`, CLI `--genre`):
 
-| Profile | Stack | Use case | Lifts forbidden? |
-|---|---|---|---|
-| `casual-portrait` (default) | Phaser 3.80 portrait 320–428 | match-3 / merge / clicker / tap-runner | no |
-| `pixel-arcade` | Phaser 3.80 + `pixelArt: true` + locked palette + integer-snapped | top-down arcade / pixel platformer / shmup | no |
-| `sidescroll-2d` | Phaser 3.80 ArcadePhysics + landscape 16:9 + parallax + state machine | side-scrolling platformer / shmup / autoscroll runner | no |
-| `flash-3d-arcade` | Three.js r170 CDN + WebGL2 + landscape 16:9 | low-poly racer / asteroid shooter / dogfight | **yes — Three.js opt-in only** |
-| `auto-detect` (CLI default) | researcher proposes via named-game lock-in + confidence gate | n/a | n/a |
+| Profile                     | Stack                                                                 | Use case                                              | Lifts forbidden?               |
+| --------------------------- | --------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------ |
+| `casual-portrait` (default) | Phaser 3.80 portrait 320–428                                          | match-3 / merge / clicker / tap-runner                | no                             |
+| `pixel-arcade`              | Phaser 3.80 + `pixelArt: true` + locked palette + integer-snapped     | top-down arcade / pixel platformer / shmup            | no                             |
+| `sidescroll-2d`             | Phaser 3.80 ArcadePhysics + landscape 16:9 + parallax + state machine | side-scrolling platformer / shmup / autoscroll runner | no                             |
+| `flash-3d-arcade`           | Three.js r170 CDN + WebGL2 + landscape 16:9                           | low-poly racer / asteroid shooter / dogfight          | **yes — Three.js opt-in only** |
+| `auto-detect` (CLI default) | researcher proposes via named-game lock-in + confidence gate          | n/a                                                   | n/a                            |
 
 **Persistence profiles** (`task_ledger.persistence_profile`, CLI `--persistence`):
 
-| Profile | Tier | Default? |
-|---|---|---|
-| `local-only` (new default) | IndexedDB + Dexie | yes (replaces silent "no persistence") |
-| `postgres-anon` | Supabase + anon-auth + RLS (existing §1.2) | activates on leaderboard markers |
-| `edge-orm` | Cloudflare D1 + Drizzle ORM + Worker | opt-in; lifts §1.1 "no worker tier" |
-| `firebase-realtime` | reserved (P0 제외) | n/a |
+| Profile                    | Tier                                       | Default?                               |
+| -------------------------- | ------------------------------------------ | -------------------------------------- |
+| `local-only` (new default) | IndexedDB + Dexie                          | yes (replaces silent "no persistence") |
+| `postgres-anon`            | Supabase + anon-auth + RLS (existing §1.2) | activates on leaderboard markers       |
+| `edge-orm`                 | Cloudflare D1 + Drizzle ORM + Worker       | opt-in; lifts §1.1 "no worker tier"    |
+| `firebase-realtime`        | reserved (P0 제외)                         | n/a                                    |
 
 **Two new specialists** (`agents/specialists/`) — closes the gamestudio-subagents prompt-structure gap (compressed from upstream `technical_artist.md` + `game_feel_developer.md`):
+
 - `technical-artist.md` — per-profile shaders / particle pools / post-FX / lighting (read by `planner-lead` step.design + `builder` render-system file emission).
 - `game-vibe.md` — per-profile juice timings / shake tiers / hit-stop rules + `JuiceManager.js` constants binding (read by `builder` + `verifier` D5.vibe rubric grading).
 
 **Spec layer** (`agents/specialists/game-design.md`):
+
 - §1.3 genre profile axis (4 profiles, with adaptations per profile).
 - §1.4 persistence profile axis (4 profiles; absorbs §1.2 as one).
 - §2 Forbidden table now profile-aware (Three.js exception under §1.3.D, Worker tier exception under §1.4.edge-orm).
 - §6 actor reads table updated.
 
 **Existing specs deepened** for genre awareness:
+
 - `concept-designer.md`: per-profile mechanic templates (B/C/D in addition to A defaults).
 - `visual-designer.md`: per-profile palette + HUD guidance (B/C/D landscape, profile-D bloom-safe palette).
 - `researcher.md`: step 3.5 emits `kind=note` with `data.proposed_genre_profile + confidence` when `task_ledger.genre_profile = "auto-detect"`; profile D forced back to A on weak evidence (confidence < 0.85) per anti-deception T1.
@@ -473,6 +544,7 @@ Extends Crumb from a single-genre prototype harness (Phaser-portrait casual mobi
 - `verifier.md`: frontmatter `inline_specialists` adds `game-design.md` + `game-vibe.md` for D5.vibe rubric grading.
 
 **Runtime plumbing** (Bundle 2):
+
 - `src/state/types.ts`: `GenreProfile` / `PersistenceProfile` union types + enum arrays + type guards. `TaskLedger` gains optional `genre_profile + persistence_profile`.
 - `src/reducer/index.ts`: `case 'goal'` reads `event.data.{genre_profile,persistence_profile}` via type guards (defensive).
 - `src/loop/coordinator.ts`: `RunOptions` adds `genreProfile + persistenceProfile`; goal event builds data object up-front so multiple optional fields don't fight over the spread.
@@ -480,11 +552,13 @@ Extends Crumb from a single-genre prototype harness (Phaser-portrait casual mobi
 - `src/reducer/index.test.ts`: 3 new tests — explicit profile populates, invalid value rejected, absence leaves `task_ledger` undefined.
 
 **Wiki research** (3 entries committed earlier in the branch):
+
 - `wiki/references/bagelcode-gamestudio-subagents-deep-2026-05-03.md` — byte-by-byte read of 8 pamirtuna/gamestudio-subagents personas; 2 specialist gaps identified.
 - `wiki/references/bagelcode-genre-stack-frontier-2026-05-03.md` — 2026 frontier evidence per genre (Phaser 94% LLM-friendliness, Three.js 270×/337× download lead, PixelLab AI, Drizzle+D1, Dexie offline-first).
 - `wiki/synthesis/bagelcode-genre-profile-decision-2026-05-03.md` — decision: 4×4 matrix + opt-in Three.js / Worker bans lifted, 9-phase migration.
 
 **NOT in this branch — deferred**:
+
 - `packages/studio/*` — coordinating with the parallel studio big-bang update; Studio profile picker is Phase 6 (separate PR after big-bang merge).
 - qa-runner per-persistence smoke tests (Dexie eval / `wrangler dev` PARTIAL fallback) — Phase 7 follow-up PR.
 - preset `.toml` schema `[actors.builder].genre_profile` override — CLI flag is the primary user-facing surface.
@@ -504,12 +578,12 @@ The studio chrome was previously dark-only with a Linear-style violet accent. F3
 
 **Logo-derived light palette** — sampled from the Crumb logo via Pillow median-cut quantization (10 bins):
 
-| Source | Hex | Token |
-|---|---|---|
-| Logo cream background (84.9% area) | `#FDF3E7` | `--canvas` |
-| Logo dark brown (wordmark + face) | `#623819` | `--ink` |
-| Logo golden bread body | `#DAAB78` | `--primary` |
-| Logo pale gold highlight | `#FCE5BF` | `--surface-3` |
+| Source                             | Hex       | Token         |
+| ---------------------------------- | --------- | ------------- |
+| Logo cream background (84.9% area) | `#FDF3E7` | `--canvas`    |
+| Logo dark brown (wordmark + face)  | `#623819` | `--ink`       |
+| Logo golden bread body             | `#DAAB78` | `--primary`   |
+| Logo pale gold highlight           | `#FCE5BF` | `--surface-3` |
 
 The full token set + WCAG audit + dark-theme overrides + actor lane recoloring per theme is documented in `design.md` (VoltAgent 9-section structure).
 
@@ -518,7 +592,7 @@ The full token set + WCAG audit + dark-theme overrides + actor lane recoloring p
 - **CSS palette restructure** — `:root` now holds the light defaults (Crumb logo derived). Dark theme moved under `[data-theme="dark"]` overrides on `<html>`. Semantic colors (audit / warn / lime / accent-grep) and 9 actor lane colors get light-mode variants per WCAG ≥4.5:1 against canvas.
 - **Brand wordmark** in the top of `<aside class="sessions">`. Inline 24×24 SVG bread silhouette (loaf + 3 dropping crumbs, single-path, `fill: currentColor` colored via `--primary`) + `CRUMB STUDIO` wordmark. The wordmark uses a `'Crumb Brand'` `@font-face` cascade: `local('Cabinet Grotesk Extrabold/Bold')` → `local('SF Pro Rounded')` → `ui-rounded` → `system-ui`. No external download at runtime; Cabinet Grotesk wins automatically when locally installed (e.g. via Fontshare). To bundle it in-blob next iteration, drop a woff2 into `packages/studio/src/client/assets/` and extend `inline-client.mjs` to base64-inline a `data:font/woff2;base64,...` `src`.
 - **Theme toggle** in the rightmost slot of `<nav class="view-tabs">` (`#theme-toggle`). Glyph swaps between ☀ (current dark, click → light) and 🌙 (current light, click → dark). Clicking writes `localStorage.crumb.theme = 'light' | 'dark'`.
-- **FOUC prevention** — pre-paint script in `<head>` (before `<style>` parse) reads localStorage / `prefers-color-scheme` and sets `<html data-theme="...">` *before first paint*. This eliminates the white flash that plagues naive theme implementations on dark-mode users.
+- **FOUC prevention** — pre-paint script in `<head>` (before `<style>` parse) reads localStorage / `prefers-color-scheme` and sets `<html data-theme="...">` _before first paint_. This eliminates the white flash that plagues naive theme implementations on dark-mode users.
 - **OS preference watcher** — when no explicit user override is stored, `matchMedia('(prefers-color-scheme: dark)').change` updates the theme on the fly. Once the user clicks the toggle, the explicit preference takes over.
 
 **Why this matters for reviewers**: a Bagelcode panel opening Studio for the first time gets a brand-aligned light interface that matches the logo on the same page (the user's spec); panel members on dark-mode OS still get the dark theme automatically; everyone can flip on demand. The pre-paint script means no theme flash on initial load — a quality bar most dashboards miss.
@@ -559,7 +633,7 @@ Verification: `npm run lint:all && npm run typecheck && npm run format:check && 
 
 ### Docs — Pre-verifier-no-scoring page: explicit LLM-judge vs deterministic-gate distinction + Anthropic cache numbers (W1) (2026-05-03)
 
-`wiki/synthesis/bagelcode-pre-verifier-no-scoring-frontier-2026-05-03.md` was originally written to deflect reviewer questions about why intermediate phases (spec, design) lack scoring. The page implicitly conflated "no scoring at all" with "no LLM scoring", because the only scoring that *was* present (`qa_check`) was discussed under its own heading. Reviewers reading the TL;DR table can mistake the "(none)" cell on the planner-lead row as "no gate is allowed" rather than "no LLM gate is allowed". After the post-merge token-quality audit and the 10-system frontier survey on "step-gate-with-cached-retry", this distinction was made load-bearing.
+`wiki/synthesis/bagelcode-pre-verifier-no-scoring-frontier-2026-05-03.md` was originally written to deflect reviewer questions about why intermediate phases (spec, design) lack scoring. The page implicitly conflated "no scoring at all" with "no LLM scoring", because the only scoring that _was_ present (`qa_check`) was discussed under its own heading. Reviewers reading the TL;DR table can mistake the "(none)" cell on the planner-lead row as "no gate is allowed" rather than "no LLM gate is allowed". After the post-merge token-quality audit and the 10-system frontier survey on "step-gate-with-cached-retry", this distinction was made load-bearing.
 
 Changes:
 
@@ -592,16 +666,18 @@ Three coupled improvements to the live execution feed + agent narrative panels p
 **JS** (`packages/studio/src/client/studio.js`):
 
 - New IIFE `feedstackInit()` replaces the prior `makeResizable('feedstack-resize', …, 'y')` call. The custom drag handler reads `stack.dataset.orient` at mousedown, picks `clientY` or `clientX` accordingly, and writes `--feedstack-feed-h` or `--feedstack-feed-w`. Both axes persist (`crumb.feedstack.feed-h`, `crumb.feedstack.feed-w`, `crumb.feedstack.orient`).
-- Drag direction → which panel narrows: vertical drag-down → top (feed) grows = bottom (narrative) narrows; vertical drag-up → top narrows. Horizontal drag-right → left (feed) grows = right (narrative) narrows. Same intuition both modes (the panel you drag *toward* narrows).
+- Drag direction → which panel narrows: vertical drag-down → top (feed) grows = bottom (narrative) narrows; vertical drag-up → top narrows. Horizontal drag-right → left (feed) grows = right (narrative) narrows. Same intuition both modes (the panel you drag _toward_ narrows).
 - New `FEED_FORMATTERS` table (object indexed by kind) — 18 per-kind formatters covering: `session.start/end`, `goal`, `agent.wake/stop`, `spec`, `build`, `artifact.created`, `qa.result` (exit + AC pass/total + duration), `judge.score` (verdict glyph + D1-D6 + deviation type), `verify.result`, `step.research` (refs/lessons count), `step.research.video` (mechanics + out-of-envelope count), `handoff.requested/rollback`, `audit` (rule + body), `error`, `done`, `user.intervene/approve/veto/pause/resume`, `note`. Helper formatters `_fmtNum` / `_fmtCost` / `_fmtMs` / `_fmtScores` for consistent number rendering.
 - `feedLineFromTranscriptEvent()` now dispatches to a registered formatter when present; falls back to the legacy `[kind] body` rendering for unrecognized kinds.
 
 **Drag direction semantics (matches user spec)**:
+
 - 위로 올리면 상단이 좁아지고 → drag splitter UP → top (feed) narrows ✓
 - 밑으로 내리면 하단이 좁아지도록 → drag splitter DOWN → bottom (narrative) narrows ✓
 - Same in horizontal: drag-left narrows left, drag-right narrows right.
 
 **Out of scope (deferred)**:
+
 - True tear-off (window.open + cross-window sync) — separate PR. The current "horizontal" mode is the foundational step toward VSCode pane behavior; tear-off is the next jump.
 - Transcript view multi-render modes — separate PR.
 - User-input bar polish — separate PR.
@@ -613,12 +689,14 @@ Verification: `npm run lint:all && npm run typecheck && npm run format:check && 
 PR-J (chip-swimlane → Gantt waterfall) was abandoned per user feedback ("main 의 chip 디자인 마음에 듦"). Replaced with the lighter-touch Candidate 4 from the same frontier observability survey: keep main's chip event dashboard intact, instead bind runtime data onto the existing DAG nodes + edges. Frontier convergence: LangSmith / Langfuse / Phoenix per-step token + cost + latency badges (under-node), Datadog Service Map throughput-as-thickness (edge), AWS X-Ray latency-as-color (slow edges turn red).
 
 `packages/studio/src/client/studio.js`:
+
 - New `aggregateActorRuntime(events)` — single-pass over the cached transcript. Per actor: `events`, `tokens_in`, `tokens_out`, `cost_usd`, `latency_ms_total`, `latency_ms_p95`. `qa_check` is a synthetic actor: `from='system'` events with `metadata.tool='qa-check-effect@v1'` are remapped to it (mirrors the existing `rippleFromActor()` convention).
 - New `aggregateEdgeRuntime(events)` — derives per-edge `count` + `avg_latency_ms` from consecutive event pairs that match a static `DAG_EDGES` entry. Same `from='system' → 'qa_check'` remap.
 - New `formatActorBadge(stats)` — compact `12.3k tok · $0.18 · 8.1s p95` line that drops zero/missing fields so the badge stays terse (≤ 24 chars).
 - `renderDag()` now renders a `<text class="dag-node-badge">` line under each node and `<text class="edge-count">×N</text>` above each traversed edge midpoint. Edge `stroke-width` is computed inline (`min(4.4, 1.4 + log2(1+count) * 0.9)`) so the thickest edge is visible without dominating the canvas. Slow edges (`avg_latency_ms > 5000`) get an `.edge-slow` class for red overlay.
 
 `packages/studio/src/client/studio.css`:
+
 - `.dag-node-badge` — 9px ui-monospace, fill `--ink-tertiary`, opacity 0.85; brightens to `--ink-muted` opacity 1.0 when the node is `.active` or `.recent`.
 - `.dag-edge-group.edge-traversed` — bumps edge opacity to 1.0 (untraversed stay at the static class's baseline).
 - `.dag-edge-group.edge-slow .dag-edge` — red stroke override for high-latency edges.
@@ -682,7 +760,7 @@ Verification: `npm run lint:all && npm run typecheck && npm run format:check && 
 
 Closes the second wire-layer gap from the 15-system frontier survey: mid-spawn user intervention. After R1 (chokidar swap, PR #122), the idle case responds in ~5-10ms, but the mid-spawn case — running subprocess does not see `user.intervene` until the spawn naturally completes — was still on the order of 30s to 30min (`PER_SPAWN_TIMEOUT_MS`). The dispatcher already had an `AbortController` per spawn (`src/dispatcher/live.ts:setupSpawnTimers`); it just wasn't reachable from `user.intervene`.
 
-Frontier consensus on this gap: only IDE-plugin tier (Cline / Continue / Cursor) wires `AbortSignal` directly into the LLM HTTP stream, all three with documented cancellation-leak bugs (Cline #5259, Continue #1449, Cursor forum #140944). Cooperative checkpoint (LangGraph / AutoGen / OpenHands / Temporal) is the safer default, but Crumb's cooperative default was *worse than those* — they at least check at every node/turn boundary, while Crumb checked only when the spawn naturally ended. R2 fixes that with an explicit user-driven verb instead of changing the cooperative default.
+Frontier consensus on this gap: only IDE-plugin tier (Cline / Continue / Cursor) wires `AbortSignal` directly into the LLM HTTP stream, all three with documented cancellation-leak bugs (Cline #5259, Continue #1449, Cursor forum #140944). Cooperative checkpoint (LangGraph / AutoGen / OpenHands / Temporal) is the safer default, but Crumb's cooperative default was _worse than those_ — they at least check at every node/turn boundary, while Crumb checked only when the spawn naturally ended. R2 fixes that with an explicit user-driven verb instead of changing the cooperative default.
 
 Changes:
 
@@ -725,7 +803,7 @@ Verification: `npm run lint:all && npm run typecheck && npm run format:check && 
 
 ### Changed — Studio live exec feed suppresses raw stream-json + researcher §1/§2 envelope-aware extraction (2026-05-03)
 
-Per user feedback (single message, two pain points bundled): "추출할 때 game-design.md를 고려해서 추출할 수 있도록 하고 ⏺ Bash(...) ⎿ ...  raw {"type":"assistant",...} blob 별도의 창으로 띄워줄 수 있겠어? 지금은 live execution feed에서 이렇게 섞여져 보여."
+Per user feedback (single message, two pain points bundled): "추출할 때 game-design.md를 고려해서 추출할 수 있도록 하고 ⏺ Bash(...) ⎿ ... raw {"type":"assistant",...} blob 별도의 창으로 띄워줄 수 있겠어? 지금은 live execution feed에서 이렇게 섞여져 보여."
 
 **Studio — feed-vs-logs separation** (`packages/studio/src/client/studio.js`)
 
@@ -747,6 +825,7 @@ Pre-PR-G the studio's Pipeline tab DAG was a stale 3-phase 215px graph with one 
 **Re-audited every routing rule** in `src/reducer/index.ts` against the new DAG and fixed mismatches. Spec for the new DAG lives at `wiki/diagrams/pipeline-v0.4.md` (Mermaid source at `pipeline-v0.4.mmd`).
 
 `packages/studio/src/client/studio.{html,css,js}`:
+
 - **Layout**: 3 phases × 215px → **5 phases × 320px** (1100×320 viewport). Phases now match the reducer's case-routing layers: A·Spec / B·Build / C·QA / D·Verify / E·Done. Phase backgrounds color-coded translucent.
 - **Node shapes** (semantic): circle (LLM-driven actor), hexagon (deterministic effect — `qa_check`, `validator`), diamond (user external input), rounded box (terminal — `done`). Was: every node was a circle.
 - **`qa_check` node** (was `system` mislabeled). The `from='system'` events with `metadata.tool=qa-check-effect@v1` now ripple from the qa_check node via a `rippleFromActor()` translation so the visualization matches the semantic role, not the legacy `from` field.
@@ -760,6 +839,7 @@ Pre-PR-G the studio's Pipeline tab DAG was a stale 3-phase 215px graph with one 
 `design/DESIGN.md` — new §5.5 "Pipeline DAG (top of the Pipeline tab)" section spec'ing the layout, shapes, edge taxonomy, and live behavior. Cites the canonical Mermaid source so future edits stay in sync.
 
 `wiki/diagrams/pipeline-v0.4.{mmd,md}` (NEW):
+
 - `pipeline-v0.4.mmd` — Mermaid 11+ flowchart matching the studio DAG 1:1. Renderable via `mermaid.live` editor for hiring-panel slides / static documentation.
 - `pipeline-v0.4.md` — wiki page with the Mermaid embed + routing rule table cited against `src/reducer/index.ts` + node shape & edge type tables + "why three feedback edges" rationale.
 
@@ -792,21 +872,25 @@ Live session `01KQNEYQT53P5JFGD0944NBZ9D` exposed three coupled gaps observed du
 3. **`crumb resume <id>`** only printed the next-step command instead of re-entering the loop; the studio had no Resume button at all. Budget-exhausted sessions (`token_exhausted`, `wall_clock_exhausted`) had zero one-click recovery path.
 
 `src/reducer/index.ts`:
+
 - **PR-G2** — verdict=FAIL/REJECT routing now reads `judge.score.scores.deviation.type`. `Critical` → rollback to planner-lead (full respec, prior behavior); `Important`/`Minor` (default) → respawn the original `builder` with verifier feedback + `suggested_change` injected as a one-shot `sandwich_append`. The "1-line redirector" case from session 01KQNEYQT no longer burns a full plan-cycle.
 - **PR-G2** — new `case 'handoff.rollback'` mirrors the same deviation-typed routing for explicit rollback events the verifier emits separately from the verdict path.
 - **PR-G7-A** — `user.intervene` with `target_actor` + `body` (no `goto`/`swap`/`reset_circuit`/`sandwich_append`) now spawns that actor with the body as prompt. Honors per-actor pause + global pause.
 
 `src/loop/coordinator.ts`:
+
 - **PR-G7-C** — `drainReduce` clears `state.done` before reducing a `user.intervene` / `user.resume` event so a user can unstop a budget-exhausted session that's still in-process. Sessions that already exited the process need PR-G7-B (resume CLI / Studio button) instead.
 
 `src/cli.ts` — **PR-G7-B**: `crumb resume <id> --run` (alias `--auto`) now re-enters the coordinator loop in process. `--force` lets a `done` session re-enter (budget-exhausted retry). Without flags the legacy print-the-command behavior is kept (callers that scrape stdout). New `--adapter` / `--preset` / `--idle-timeout` / `--per-spawn-timeout` flags are forwarded to the re-entry.
 
 `packages/studio/src/server.ts` + client (`studio.html` / `studio.css` / `studio.js`):
+
 - **PR-G7-B** — new `POST /api/sessions/:id/resume` handler spawns `crumb resume <id> --run` as a detached child. Body `{ adapter?, force? }` forwards `--adapter` / `--force`.
 - **PR-G7-B** — Resume button (`↻`) appears on paused / interrupted / budget-exhausted session rows on hover (sits to the left of the close `×`). Auto-flips `force=true` for `token_exhausted` / `wall_clock` / `all_builders_open` `done_reason`s. Uses `--primary` token tinted with `color-mix` so it reads as an action without competing with the destructive close button.
 
 `agents/verifier.md`:
-- **PR-G4** — sandwich corrected. `to=planner-lead OR builder-fallback` removed (was self-routing fiction); replaced with `to=coordinator` + `data.deviation.type` table (`Critical`/`Important`/`Minor`) so the LLM picks the *type*, the reducer picks the *target*.
+
+- **PR-G4** — sandwich corrected. `to=planner-lead OR builder-fallback` removed (was self-routing fiction); replaced with `to=coordinator` + `data.deviation.type` table (`Critical`/`Important`/`Minor`) so the LLM picks the _type_, the reducer picks the _target_.
 
 `src/protocol/types.ts` — `Scores` interface gains `deviation?: { type? }` + `suggested_change?` fields so the verifier can emit them and the reducer can read them without `as` casts at the call site.
 
@@ -864,6 +948,7 @@ Verification: 453/453 sweep green; lint+typecheck+format+build all clean.
 Live session `01KQNEYQT53P5JFGD0944NBZ9D` (Reba Berserker, 17-file Phaser 3.80 PWA) consumed 111,951 tokens before the verifier could even wake. The reducer's `TOKEN_BUDGET_HARD = 50_000` fired `done(token_exhausted)` mid-build → `state.done = true` → coordinator's `if (state.done) return;` (`src/loop/coordinator.ts:273`) skipped every subsequent reduce, including the verifier's `kind=judge.score`. Result: `validator/anti-deception.ts` never got invoked for that session — the `from='validator', kind='audit'` event was missing even though the verifier self-reported `audit_violations: ["self_bias_risk_same_provider"]` in its judge.score metadata. Root cause = budget too low, not the validator pipeline itself.
 
 `src/reducer/index.ts`:
+
 - `TOKEN_BUDGET_HOOK` 40_000 → **250_000** (soft hook)
 - `TOKEN_BUDGET_HARD` 50_000 → **300_000** (hard cap)
 - Sized for one full spec → multi-file build → qa_check → CourtEval verifier loop with ~30% headroom for one builder-fallback retry. `CRUMB_TOKEN_BUDGET_HOOK` / `CRUMB_TOKEN_BUDGET_HARD` env vars still override for short demos and CI.
@@ -1011,32 +1096,37 @@ Five-part batch addressing the "spawn happens, then 200s of silence" gap surface
 `src/inbox/watcher.ts`: poll interval 500ms → 150ms default — below 200ms perceptual threshold for "did my action register?". Tests pass `pollIntervalMs` explicitly so no test impact.
 
 `packages/studio/src/client/studio.{html,css,js}`:
+
 - New-session form gains an Adapter `<select>` populated from `/api/doctor`. Body forwards `adapter` field; HTTP 409 from server surfaces install + auth hints inline.
 - Live execution feed flips to **newest-first** (prepend, scroll-pin top). Repeat events with same `(actor, kindClass, body[:200])` within 60s collapse onto the existing top row with an `×N` badge in the upper-right. Badge color shifts from `--primary` (≤4) to `--lime` (≥5) for genuine "actor stuck" detection.
 - `kind=tool.call` and `kind=artifact.created` get dedicated `kindClass` mappings so PR-F B + PR-F A events render with consistent styling.
 
-Verification: `npm run lint && npm run typecheck && npm run format:check && npm test && npm run build` — 447 tests pass (was 428; +16 new across artifact-watcher, lease, _shared parsers, parser alias).
+Verification: `npm run lint && npm run typecheck && npm run format:check && npm test && npm run build` — 447 tests pass (was 428; +16 new across artifact-watcher, lease, \_shared parsers, parser alias).
 
 ### Added / Fixed — studio adapter wiring + pre-spawn doctor + cache ratio fix (PR-E) (2026-05-03)
 
 Live debugging session `01KQNAK1CXTBDEBX2WP2QQK891` surfaced three interlocking bugs where the studio "create session" form was silently dropping the user's adapter pick, the dispatcher was spawning known-broken adapters (codex exit=1 within 3s, three times in a row), and the studio's cache hit rate rendered as `4553319%`.
 
 `src/helpers/adapter-health.ts` (NEW) — fast pre-spawn probe (`probeAdapter(id)`):
+
 - Mock + SDK adapters short-circuit (no I/O).
 - Binary adapters: `<binary> --version` with 2s timeout + auth-hint check (codex requires `~/.codex/auth.json`).
 - Cached per adapter id for the lifetime of the dispatcher.
 - 4 unit tests covering mock, SDK env, unknown id, cache.
 
 `src/dispatcher/live.ts` — pre-spawn health gate:
+
 - Before invoking `adapter.spawn()`, calls `probeAdapter(adapterId)` (skipped for already-claude-local + mock).
 - On unhealthy: emits `kind=note body="adapter X unhealthy (reason) — substituting claude-local for actor Y"` with `metadata.tool=adapter-health-probe@v1`, then swaps `adapterId` to `claude-local`.
 - Frontier-aligned with Paperclip "atomic checkout" pattern (don't burn worker on a known-broken target).
 
 `packages/studio/src/server.ts` — `/api/crumb/run` accepts `adapter` body field:
+
 - Forwards as `--adapter <id>` flag to the spawned `crumb run`.
 - Pre-spawn probe via existing `probeAdapters()` — refuses launch with HTTP 409 + structured `{ error, install_hint, auth_hint, available }` when the picked adapter is missing, so the modal can prompt.
 
 `packages/studio/src/metrics.ts` — cache_ratio formula fix:
+
 - Old: `cache_read / tokens_in` (rendered 1000%+ when cached prefix dwarfed miss tokens).
 - New: `cache_read / (cache_read + cache_write + tokens_in)` per Anthropic API conventions (`usage.input_tokens` = miss, `cache_read_input_tokens` = hit, `cache_creation_input_tokens` = write).
 - Existing test updated + 1 new test asserts ratio stays ≤ 1.0 even when cache_write is non-zero.
@@ -1048,6 +1138,7 @@ Verification: `npm run lint && npm run typecheck && npm run format:check && npm 
 Aligns deterministic qa-check with the multi-file PWA envelope (`agents/specialists/game-design.md` §1.1). Single-file profile retired in v0.4.0; `MAX_OWN_CODE_BYTES = 60_000` no longer makes sense as a fail gate.
 
 `src/effects/qa-check.ts`:
+
 - **`MAX_OWN_CODE_BYTES = 60_000` removed.** No bundle size cap. User directive: single-shot quality > compression budget.
 - **Multi-file walker** added — when entry is `index.html`, walk `dirname(artifactPath)` recursively, sum file sizes, count files. Dotfiles skipped (`.DS_Store` etc.).
 - **`bundle_file_count`** added to `QaResult` for telemetry. `loc_own_bytes` now means aggregate bundle bytes for multi-file (file size for single-file, unchanged).
@@ -1056,6 +1147,7 @@ Aligns deterministic qa-check with the multi-file PWA envelope (`agents/speciali
 The Playwright smoke + AC-predicate runner already supported multi-file via `dirname` / `basename` split (since v0.3.5); this PR was the last single-file holdout.
 
 `src/effects/qa-check.test.ts`:
+
 - Replaced "FAILs when own-code exceeds 60KB" with "reports bundle bytes for telemetry but does not gate on size".
 - Added 2 multi-file bundle tests: recursive walk + dotfile skip.
 
@@ -1066,6 +1158,7 @@ Verification: `npm run lint && npm run typecheck && npm run format:check && npm 
 Builds on the dashboard → studio rename (#96). Prepares `@crumb/studio` for independent npm publish so users can `npm i -g @crumb/studio` without pulling the full `crumb` core, and so dashboard UX patches can iterate on their own SemVer cadence (frontier pattern: Anthropic Claude Code / OpenAI Codex / Vercel `next` + sub-packages).
 
 `packages/studio/package.json`:
+
 - **`private: true` removed** — was blocking publish entirely.
 - **`files` allowlist** added: `dist`, `scripts/inline-client.mjs`, `README.md`, `LICENSE`. Drops the 124 → 53 KB tarball; no test artifacts (`tsc` emits them but the allowlist excludes via `dist/**`-only inclusion).
 - **`peerDependencies: { crumb: "^0.4.0" }`** + `peerDependenciesMeta.crumb.optional = true`. Studio works standalone for read-only watching; spawning new sessions through the new-session form still requires `crumb` on `PATH` (gated by adapter doctor).
@@ -1073,6 +1166,7 @@ Builds on the dashboard → studio rename (#96). Prepares `@crumb/studio` for in
 - **`engines.node: ">=18.0.0"`**, full `keywords` / `repository.directory` / `homepage` / `bugs` / `license` / `author` for npm registry SEO.
 
 `packages/studio/README.md` (NEW, 4.7 KB) — npm-registry-rendered README:
+
 - 4-workflow table (Spawn / Watch / Intervene / Inspect)
 - Install + run + env reference
 - Architecture (no bundler / no client framework / chokidar tail / API surface)
@@ -1081,15 +1175,18 @@ Builds on the dashboard → studio rename (#96). Prepares `@crumb/studio` for in
 `packages/studio/LICENSE` — copied from root (MIT). Plain copy, no symlink (Windows-safe + npm-registry-friendly).
 
 Root `README.md` Quickstart updated:
+
 - **End-user path** (no source clone): `npm i -g crumb @crumb/studio`.
 - **Source/dev path** (`git clone`) preserved.
 
 Verification:
+
 - `npm pack --dry-run` on `packages/studio/`: **19 files / 53.7 kB** (was 41 / 124.8 kB pre-allowlist). `dist/cli.js` + `dist/server.js` + `dist/studio-html.generated.js` (124 KB inlined) all present.
 - Root `npm pack --dry-run` does NOT include `packages/` (root tarball untouched).
 - `lint + typecheck + format:check + test + build` — all green; **421/421 specs pass**.
 
 Out of scope (queued):
+
 - Actual `npm publish --access public` on both packages — deferred to user's own publish action with auth.
 - `npm version 0.4.0 --workspaces --include-workspace-root` sync — both already at 0.4.0 since PR #93.
 
@@ -1106,10 +1203,12 @@ Sentinel-protected sed (`/tmp/dashboard-to-studio.sh`) renamed across 45 files:
 - **Root scripts**: `inline-dashboard-client` → `inline-studio-client` (root `package.json` workspace forwarder).
 
 Intentionally **NOT renamed** (external references, protected by sentinels):
+
 - `agent-activity-dashboard` / `token-dashboard` / `diagram-dashboard` — Kiki-internal page names referenced from `wiki/concepts/bagelcode-system-architecture-v0.1.md`.
 - `anthropic-managed-agents-dashboard-guide` / `claude-managed-agents-dashboard-guide` — MindStudio blog URLs in `wiki/references/bagelcode-observability-frontier-2026.md`.
 
 Verification:
+
 - `npm run lint && typecheck && format:check && test && build` — all green; **421/421 specs pass**.
 - Live smoke: `node packages/studio/dist/cli.js --port 7321 --no-open` boots; `/api/health` returns 5 sessions; `/api/doctor` enumerates claude/codex/gemini-cli adapters as before. End-to-end browser → server → file-tail SSE flow unchanged.
 - Wiki/docs grep audit: 7 remaining `dashboard` mentions are all intentional external refs.
@@ -1119,9 +1218,11 @@ Verification:
 Continues the KO→EN sweep. Wiki is the largest tranche (~33k KO chars across 31+ files); this PR ships the heaviest single concepts file.
 
 Translated:
+
 - `wiki/concepts/bagelcode-caching-strategy.md` — full file rewrite (1249 KO chars). Frontmatter title, all body sections, headings, tables, decision rationale. Technical terms (Anthropic ephemeral cache, TTL, breakpoints, KVCOMM, ACON, vCache, MDPI, APC NeurIPS 2025, Vertex AI verbatim quote, etc.) preserved verbatim. Cache supersession note (v1-v2 era CourtEval external Gemini retired) explicitly EN with the same dates and references.
 
 Out of scope (queued for PR-C-4..N):
+
 - `wiki/concepts/bagelcode-system-architecture-v0.1.md` (1159 KO chars)
 - `wiki/concepts/bagelcode-fault-tolerance-design.md` (1101 KO chars)
 - `wiki/concepts/bagelcode-system-architecture.md` (971 KO chars)
@@ -1142,6 +1243,7 @@ Out of scope (queued for PR-C-4..N):
 Continues the KO→EN sweep started in PR-C-1 (sandwiches). This pass covers Claude Code skills + procedural workflow skills.
 
 Translated body prose in:
+
 - `.claude/skills/crumb/SKILL.md` — full body rewrite (~1538 KO chars). 3-layer separation, when-to-trigger, in-flight branching, How to Run §1-§6, Surface 1-4 user-intervention guide, `data` field semantics, Preset table, Actor split, Multi-host table, Swap cookbook (static / dynamic / startup / one-glance), enforcement (do NOT), References. KO triggers in frontmatter `description` + `when_to_use` + body trigger lists are retained verbatim — they activate Korean user input recognition.
 - `.claude/skills/serve-game/SKILL.md` — Examples section ("열었어" → "Opened …", "그만하려면" → "to stop").
 - `.claude/skills/crumb-suggest/SKILL.md` — H1 ("다음 사용자 액션 추천" → "recommend the next user action").
@@ -1153,6 +1255,7 @@ Translated body prose in:
 - `skills/{code-review-protocol,verification-before-completion,tdd-iron-law,subagent-spawn}.md` frontmatter `when_to_use` — all 4 KO sentences rewritten in EN.
 
 Intentionally retained KO (trigger phrases — translating would break LLM activation on Korean user input):
+
 - All `.claude/skills/*/SKILL.md` `description` + `when_to_use` frontmatter (Korean pitch / status / preset / debug / model / export trigger samples).
 - Body trigger lists that quote user-input examples in `"..."`.
 
@@ -1166,18 +1269,19 @@ User directive: "이전 버전 x0.1로 일괄 수정해서 주입 + Lint 맞춰.
 
 Mapping applied (longest-match-first sed via `perl -i -pe`):
 
-| Old | New | Rationale |
-|---|---|---|
-| `v3.0` | `v0.1.0` | initial multi-host harness pivot |
-| `v3.1` | `v0.1.1` | identity decomposition (CLAUDE.md / GEMINI.md split) |
-| `v3.2` | `v0.2.0` | budget guardrails + autoresearch ratchet |
-| `v3.3` | `v0.3.0` | researcher-as-actor + video evidence |
-| `v3.4` | `v0.3.1` | multi-file PWA envelope widening |
-| `v3.5` | `v0.3.5` | deterministic AC predicate runner |
-| (this) | `v0.4.0` | multi-file-only + postgres §1.2 + KO→EN sandwiches + serve-game skill |
-| bare `v3` | `v0.1` | major version tag → 0.x major |
+| Old       | New      | Rationale                                                             |
+| --------- | -------- | --------------------------------------------------------------------- |
+| `v3.0`    | `v0.1.0` | initial multi-host harness pivot                                      |
+| `v3.1`    | `v0.1.1` | identity decomposition (CLAUDE.md / GEMINI.md split)                  |
+| `v3.2`    | `v0.2.0` | budget guardrails + autoresearch ratchet                              |
+| `v3.3`    | `v0.3.0` | researcher-as-actor + video evidence                                  |
+| `v3.4`    | `v0.3.1` | multi-file PWA envelope widening                                      |
+| `v3.5`    | `v0.3.5` | deterministic AC predicate runner                                     |
+| (this)    | `v0.4.0` | multi-file-only + postgres §1.2 + KO→EN sandwiches + serve-game skill |
+| bare `v3` | `v0.1`   | major version tag → 0.x major                                         |
 
 Files renamed (wiki):
+
 - `wiki/concepts/bagelcode-system-architecture-v3.md` → `bagelcode-system-architecture-v0.1.md`
 - `wiki/concepts/bagelcode-system-architecture-v3.5.md` → `bagelcode-system-architecture-v0.3.5.md`
 - `wiki/concepts/bagelcode-system-diagrams-v3.5.md` → `bagelcode-system-diagrams-v0.3.5.md`
@@ -1191,12 +1295,14 @@ All wikilinks remapped via in-place perl. 311+ inline mentions of `v3.x` across 
 User directive: convert all `*.md` to English. Sandwiches first because they are runtime LLM context (read on every spawn). The audit identified 8 sandwich files under `agents/` totalling ~600 KO chars — far less than expected because most prose is already EN since the v0.3.1 multi-host pivot.
 
 Translated:
+
 - `agents/specialists/game-design.md` §2 forbidden table — `"README대로 실행"` → `"run as the README says"`.
 - `agents/specialists/concept-designer.md` — Royal Match pattern comment, anti-pattern bagelcode reference, "차용 룰" section header, gamestudio mapping see-also link.
 - `agents/specialists/visual-designer.md` — gamestudio mapping see-also link.
 - `agents/planner-lead.md` socratic ambiguity triggers — restructured to list KO + EN trigger groups separately (KO group preserved verbatim because it activates Korean user input recognition; EN group expanded with `"X or Y"`, `"should I..."`, `"which one"`, `"recommend"`, `"help me decide"`).
 
 Intentionally retained KO (trigger phrases — translating would break LLM activation):
+
 - `agents/specialists/game-design.md` §1.2 leaderboard markers: `"랭킹"` / `"점수 저장"` / `"기록"` / `"하이스코어"` (Korean pitch input → activates postgres profile).
 - `agents/planner-lead.md` socratic KO triggers: `"어떤 X 로 할까"` / `"고민 중"` / `"결정해줘"` / `"추천해줘"` (Korean ambiguity in user goal → activates socratic round).
 - All `.claude/skills/*/SKILL.md` `description` + `when_to_use` frontmatter (separate PR-C-2).
@@ -1227,6 +1333,7 @@ User directive: **multi-file is the new default; remove single-file prompts**. M
 In parallel, the long-deferred postgres persistence dimension lands as `§1.2` (opt-in, never default). Researched against `~/workspace/kiki-appmaker/output/pin-57/match-3-next/` (MariaDB+Prisma+NextAuth match-3 reference — extracted schema patterns, dropped Next.js server-side route requirement) + 2025-2026 Supabase frontier (anonymous-auth GA + RLS for game leaderboards + pg_cron leaderboard MV refresh). Decision matrix scored Supabase 4/4 vs Neon 2/4 vs Cloudflare D1 0/4 for Crumb's 60s ephemeral domain — only Supabase satisfies the §1.1 static-PWA envelope (Phaser browser → SDK direct, no Node.js worker tier).
 
 **Sandwich changes** (multi-file purge):
+
 - `agents/specialists/game-design.md` — §1.2 single-file fallback removed; new §1.2 is the postgres profile. Preamble updated to "v0.3.1 retired the v0.1.0 single-file fallback — multi-file is the only profile."
 - `agents/builder.md` — frontmatter description, position summary, contract table, steps §1, tools, Don'ts, Reminders all rewritten for multi-file-only. New "Postgres persistence profile (§1.2, opt-in)" sub-section in step §1 documents the migrations + PersistenceManager + env reads.
 - `agents/builder-fallback.md` — same purge pattern; `artifacts/game/**` is now the only writable scope.
@@ -1235,6 +1342,7 @@ In parallel, the long-deferred postgres persistence dimension lands as `§1.2` (
 - `agents/specialists/visual-designer.md` — envelope description + reference list.
 
 **§1.2 postgres-anon-leaderboard sub-section** (new, opt-in):
+
 - **Trigger**: pitch contains `"leaderboard"` / `"랭킹"` / `"ranking"` / `"점수 저장"` / `"hi-score"` markers, or `--persistence postgres` flag, or `actors.builder.profile = "multi-file+postgres"` preset binding.
 - **Backend contract**: Supabase Postgres + `auth.signInAnonymously()` (GA 2024-Q3) + Row-Level Security. The only profile satisfying §1.1 (static Phaser → browser-direct SDK call, no worker tier).
 - **Required env**: `CRUMB_PG_URL` (verifier-only) / `CRUMB_SUPABASE_URL` / `CRUMB_SUPABASE_ANON_KEY` (browser-safe; service_role NEVER ships). All `$CRUMB_HOME`-resolved — zero hardcoded paths.
@@ -1244,11 +1352,13 @@ In parallel, the long-deferred postgres persistence dimension lands as `§1.2` (
 - **Forbidden**: service_role in client bundle, direct `postgres://` from browser, score UPDATE/DELETE (append-only invariant mirrors transcript), hardcoded paths or DB URLs.
 
 **Top-level doc sweep**:
+
 - `README.md` artifacts tree shows the multi-file directory shape (game/index.html + src/ + sw.js + manifest + optional migrations/).
 - `AGENTS.md` actor table description + game-design contract pointer updated.
 - `GEMINI.md` verifier-as-Gemini rationale references `artifacts/game/`.
 
 **Out of scope (queued)**:
+
 - `src/effects/qa-check.ts` `MAX_OWN_CODE_BYTES = 60_000` removal — single-file test fixtures still pin it green; needs Playwright multi-file http-server bringup before flip.
 - `src/effects/qa-check-playwright.ts` server start-up for `artifacts/game/` (currently file:// for legacy `game.html`).
 - `src/dispatcher/qa-runner.ts` D2 persistence sub-check (throwaway docker pg) — opt-in, gated by `CRUMB_PG_URL` presence.
@@ -1393,6 +1503,7 @@ Closes the critical install blocker identified in the package-manager audit (`wi
 - **`npm pack --dry-run`** drops from 261 files (∞ test leakage) → 176 files / 316 kB. `dist/` + asset directories all confirmed present.
 
 This is **PR-1 of 5** in the install/update/uninstall track. Next:
+
 - **PR-2** — `env-paths` + `conf` integration (XDG override allowed, default `~/.crumb`)
 - **PR-3** — `crumb init` (idempotent multi-host registration via SHA-256 compare)
 - **PR-4** — `crumb update` (sandwich/preset cache refresh, config preserved)
@@ -1417,7 +1528,7 @@ Five issues from end-to-end smoke testing v0.3.1 researcher refactor with `--pre
 - **`src/dispatcher/live.ts`** — `PER_SPAWN_TIMEOUT_MS` bumped 5min → 10min. Claude wake alone takes ~3:30 for the 15KB sandwich (researcher.md + injected `_event-protocol.md` + skills); 5min was too tight to clear Phase A's 4 steps.
 - **`src/cli.ts`** — new `--per-spawn-timeout <ms>` flag plumbed to `runSession({ perSpawnTimeoutMs })`.
 - **`src/cli.ts`** — `inferRepoRoot()` auto-detects repo from `import.meta.url` (walks up from `dist/cli.js` looking for `AGENTS.md` + `agents/`). After `npm link` / `npm i -g`, `crumb run` works from any cwd without `--root`. Resolution order: `--root` → `CRUMB_REPO_ROOT` env → `inferRepoRoot()` → `process.cwd()`.
-- **`src/loop/coordinator.ts`** — chain drain race fix. Watchdog's `processing.finally(() => finish())` attached to a *snapshot* of the chain; subsequent extensions during a long-running spawn (planner 7min) didn't extend it. `finish()` fired right after planner returned, queued `handoff.requested(researcher) → dispatch(spawn researcher)` never ran. Observed: session 01KQMFWA ended at agent.stop+7ms, state.done=false, 0 researcher events. Fix: `pendingItems` counter (++ in `onMessage`, -- in handler `finally`). Watchdog only fires `finish` when idle AND `pendingItems === 0`.
+- **`src/loop/coordinator.ts`** — chain drain race fix. Watchdog's `processing.finally(() => finish())` attached to a _snapshot_ of the chain; subsequent extensions during a long-running spawn (planner 7min) didn't extend it. `finish()` fired right after planner returned, queued `handoff.requested(researcher) → dispatch(spawn researcher)` never ran. Observed: session 01KQMFWA ended at agent.stop+7ms, state.done=false, 0 researcher events. Fix: `pendingItems` counter (++ in `onMessage`, -- in handler `finally`). Watchdog only fires `finish` when idle AND `pendingItems === 0`.
 - **`src/index.ts`** — fatal handler prints `err.stack` (was just `err.message`).
 - **`README.md`** — quickstart simplified. After one-time `npm install && npm run build && npm link`, `crumb` works from any cwd. Removed `npx tsx src/index.ts ...` form. Added full submission flow (`init --pin → run --preset solo → release → copy-artifacts`) as §C example.
 
@@ -1441,6 +1552,7 @@ Note on the audit's "P0 effort tuning asymmetry" (gemini-local missing `req.effo
 Implements **G-C** of the scoring+ratchet frontier survey (`wiki/synthesis/bagelcode-scoring-ratchet-frontier-2026-05-02.md` §6) — the last open frontier gap. With G-A/B/D/E already defended, **all 5 frontier failure modes from the survey are now closed**.
 
 Confirmed length bias persists in 2025-2026 frontier judges (NOT just a 2024 artifact):
+
 - **Krumdick et al., EMNLP 2025 Judge-Bench** — direct measurement: Sonnet 4 **+1.6%**, GPT-5 / Gemini 2.5 Pro **+2.1-3.4%** inflated win-rate per length-extended response at content-equal. Opus 4 lowest but non-zero.
 - **RewardBench v2 §Focus** (Lambert AI2 2025, arXiv:2506.01937) — length-controlled split shows 5-12 pt drop in SOTA reward models; "length bias as dominant failure mode" persists.
 - **Skywork-Reward-V2** (arXiv:2507.01352, 2025) — even with length-debiasing term, residual ~3% per 100 tokens.
@@ -1450,6 +1562,7 @@ Confirmed length bias persists in 2025-2026 frontier judges (NOT just a 2024 art
 Frontier scope guidance (**Rubric-Anchored Judging**, Hashimoto & Liang group, NeurIPS 2025): length bias **concentrates in qualitative dimensions** (creativity, design quality) and is **negligible in deterministic dimensions** (correctness, exec result). For Crumb that maps to D1 spec_fit + D5 quality (verifier LLM judge) vs D2/D6 (`qa-check-effect` ground truth, immune). Hence the firewall scope is verifier spawns only, not blanket.
 
 Changes:
+
 - **`src/dispatcher/live.ts`** — new `buildLengthContextAppends(sessionDir)` reads `sessions/<id>/artifacts/{spec.md, DESIGN.md, tuning.json, game.html}` byte sizes, computes ~tokens via 4-byte heuristic, returns a single `sandwich_append` carrying the calibration anchor + frontier-cited reminder. Spawn case calls it conditionally (`effect.actor === 'verifier'`); the appends are prepended to `effect.sandwich_appends` so user-supplied G4 notes still win on the override pipeline. Builder/planner/researcher spawns: zero behavior change.
 - **`agents/verifier.md`** — new "Length bias firewall (G-C — 2025-2026 frontier)" reminder citing Krumdick EMNLP 2025 + RewardBench v2 + Rubric-Anchored NeurIPS 2025 + Anthropic 2026 Hybrid Norm. Tells the LLM to read the dispatcher-injected length context as a calibration anchor, not as evidence — D1/D5 should score on AC compliance and design intent, not prose volume.
 - **`src/dispatcher/live.test.ts`** — +5 specs: verifier-with-artifacts injects context + reminder + source_id, builder-with-artifacts gets no injection, verifier-without-artifacts is graceful no-op, partial artifact set reports only present files with byte/token counts, length context is prepended (user `sandwich_appends` win on override). Suite total **324/324** (was 319 + 5).
@@ -1472,10 +1585,11 @@ Suite: 319/319 (no regressions). Adapter classes preserve their existing `Adapte
 Three OSS tools added to the verify gate, each backed by 2026 frontier evidence on what specifically makes a TypeScript codebase easier or harder for long-context coding LLMs to navigate. Synthesis page: `wiki/references/bagelcode-nl-intervention-12-systems-2026-05-02.md`'s sister architectural recommendations (PR-A audit follow-up).
 
 - **knip** (dead code + unused exports + unlisted deps) — `.knip.json` workspace-aware config, `npm run lint:knip` script, new `Knip (dead code)` CI job. Rationale: ICST 2026 (arXiv 2504.04372, 750K fault-localization tasks × 9 LLMs) found dead-code injection drops debugging accuracy to **18.5%** — worse than misleading variable names alone (28.7%). LLMs can't tell unused functions are unused; they spend attention on them.
-- **dependency-cruiser** (architecture invariants) — `.dependency-cruiser.cjs` encoding 4 forbidden rules: `no-circular`, `reducer-purity`, `state-purity`, `protocol-types-purity`. New `Dep-cruiser` CI job. Rationale: MSR '26 *Beyond the Prompt* (arXiv 2512.18925, 401 OSS repos) showed statically-typed projects with strong layer constraints need significantly less prompt-context (cursor rules) — type system + enforced architecture together do prompt-engineering work for free.
+- **dependency-cruiser** (architecture invariants) — `.dependency-cruiser.cjs` encoding 4 forbidden rules: `no-circular`, `reducer-purity`, `state-purity`, `protocol-types-purity`. New `Dep-cruiser` CI job. Rationale: MSR '26 _Beyond the Prompt_ (arXiv 2512.18925, 401 OSS repos) showed statically-typed projects with strong layer constraints need significantly less prompt-context (cursor rules) — type system + enforced architecture together do prompt-engineering work for free.
 - **eslint-plugin-sonarjs** (`cognitive-complexity: 20`, `no-identical-functions`, `no-duplicate-string@5`) — wired into existing `.eslintrc.json`. Test files excluded (fixtures legitimately repeat literals). Rationale: cognitive complexity (nested-control penalty) is a better LLM context-hop proxy than McCabe cyclomatic — paper ranks it the strongest predictor of edit-success collapse on long-method tasks.
 
 Real findings surfaced and fixed in the same PR:
+
 - **Circular dependency `src/config/model-config.ts ↔ src/dispatcher/preset-loader.ts`** — preset-loader had duplicate `Harness`/`Provider` type declarations identical to those in `src/protocol/types.ts`. Removed duplicates, made preset-loader import + re-export from the canonical location. Cycle broken; 56 modules / 187 deps cruised, 0 violations.
 - **Unused `validateMessage` async function** removed from `src/protocol/validate.ts` — only `validateMessageSync` had real consumers (`src/transcript/writer.ts`).
 - **Unused `ActorName` type** removed from `src/config/model-config.ts` — derived type with zero downstream consumers; the `ACTORS` const is what the TUI iterates over.
@@ -1510,6 +1624,7 @@ Implements **G-D** of the scoring+ratchet frontier survey (`wiki/synthesis/bagel
 **Threshold 3/5 (60%), not 4/5**: judge variance σ≈0.6 per Zheng et al. NeurIPS 2023 MT-Bench analysis. 4/5 floor produces too many false negatives at current judge noise. Tightening to 4/5 is queued for P2 once extended-thinking adopters lower variance (Snell ICLR 2025 backing).
 
 **Frontier convergence on AND-gate per-dim floor** (release/PASS gate, not training-signal aggregation):
+
 - **SWE-bench Verified 2024** — pass/fail binary (test ground truth)
 - **RewardBench v2** (Lambert AI2 2025 §4.2) — explicit "per-category to prevent compensatory averaging masking safety regressions"
 - **LiveCodeBench** (Jain ICLR 2025) — per-difficulty + per-contest min
@@ -1517,10 +1632,11 @@ Implements **G-D** of the scoring+ratchet frontier survey (`wiki/synthesis/bagel
 - **OpenAI Preparedness Framework 2024-12** — AND-gate per-dim floor on capability eval
 - **Anthropic RSP v2 2024-10** — every safety dim must clear threshold
 
-Counter-evidence (DeepSeek-R1 GRPO, Constitutional AI/RLAIF) uses soft aggregation only for *training signal*, not deployment gate — the dual structure (soft training, hard floor gate) is 2025-2026 standard.
+Counter-evidence (DeepSeek-R1 GRPO, Constitutional AI/RLAIF) uses soft aggregation only for _training signal_, not deployment gate — the dual structure (soft training, hard floor gate) is 2025-2026 standard.
 
 Changes:
-- **`src/validator/anti-deception.ts`** — Rule 6 added below Rule 4. Snapshots verifier's *original* PASS verdict so Rule 4's downgrade doesn't mask the gaming signal in the violation list. Order: aggregate floor → Rule 4 → Rule 6 (composes idempotently).
+
+- **`src/validator/anti-deception.ts`** — Rule 6 added below Rule 4. Snapshots verifier's _original_ PASS verdict so Rule 4's downgrade doesn't mask the gaming signal in the violation list. Order: aggregate floor → Rule 4 → Rule 6 (composes idempotently).
 - **`src/validator/anti-deception.test.ts`** — +5 specs: D1<3 demotes, D5<3 demotes, both = 3 (at floor) stays PASS, FAIL stays FAIL, Rule 4 + Rule 6 compose. Suite total **318/318** (was 313 on main + 5).
 - **`wiki/synthesis/bagelcode-scoring-ratchet-frontier-2026-05-02.md`** — G-A/G-B/G-D/G-E status flipped to "Defended" with PR refs; G-C remains the only open gap.
 
@@ -1530,7 +1646,7 @@ Pin down the OpenHands #5500 invariant ("stuck-detector must exclude user messag
 
 - **`src/reducer/index.test.ts`** (+2 specs, suite total **293/293**):
   - "OpenHands #5500: user.intervene does not reset an OPEN circuit breaker" — given `circuit_breaker.builder = OPEN/3-failures`, a `kind=user.intervene` event leaves the breaker untouched. Without this, a chatty user mid-session could mask a broken builder by appearing to be "actor activity" and drifting the breaker state to CLOSED.
-  - "OpenHands #5500: user.* events never increment stuck_count" — four user.* events (intervene/veto/pause/resume) in a row keep `stuck_count = 0`. Stuck detection is reserved for `kind=error` events from actors.
+  - "OpenHands #5500: user._ events never increment stuck_count" — four user._ events (intervene/veto/pause/resume) in a row keep `stuck_count = 0`. Stuck detection is reserved for `kind=error` events from actors.
 - **`wiki/references/bagelcode-nl-intervention-12-systems-2026-05-02.md`** §4.1 + §5 entries upgraded ⚠ → ✅ verified, with file:line citations + spec names. Cross-references the All-Hands-AI/OpenHands #5500 + #5480 thread.
 
 ### Added — NL Intervention 12-system frontier survey (2026-05-02)
@@ -1595,6 +1711,7 @@ Test suite total **278/278** (main's local count + 4 new dot/dash alias specs).
 Every score dimension now reports a single origin in `scores.D*.source`: `verifier-llm` | `qa-check-effect` | `reducer-auto`. The prior `'hybrid'` value forced the verifier and reducer components into one number that the LLM emitted, which (a) duplicated information already carried by the `auto` / `semantic` / `quality` fields and (b) created an attack surface where the verifier could inflate the merged score (mitigated previously by anti-deception Rule 5).
 
 The split:
+
 - Verifier emits D3/D5 with `source='verifier-llm'`, `score`=its LLM component (0-5).
 - Reducer computes the auto component independently via `computeAutoScores()`.
 - `combineDimScore()` in `src/state/scorer.ts` averages the two halves in code — a single function the verifier cannot influence.
@@ -1605,6 +1722,7 @@ Anti-deception Rule 5 (`verifier_inflated_hybrid`) is removed — there is no me
 Frontier alignment: matches the "verifiable reward + LLM rubric kept separate" pattern in RLVR (Lambert et al. 2024) and Anthropic's 2026 hybrid-norm guidance — but the source label itself is now single-origin so the schema mirrors the runtime architecture.
 
 Changes:
+
 - **`protocol/schemas/message.schema.json`** — `source` enum 4→3 values, D3/D5 descriptions updated.
 - **`src/protocol/types.ts`** — TS union 4→3, ScoreDimension JSDoc clarified.
 - **`src/state/scorer.ts`** — `combineDimScore()` + `combineAggregate()` added (pure, replay-deterministic).
@@ -1633,6 +1751,7 @@ Implements P0-2 of the scoring+ratchet frontier survey (`wiki/synthesis/bagelcod
 - Anti-deception synergy: `validator/anti-deception.ts` already forces `D2=0` when `verdict=PASS && exec_exit_code != 0`. With Playwright smoke now enforcing real failure modes (no canvas / console error / page error), the anti-deception layer gains genuine teeth — a builder can no longer ship a syntactically lint-clean file that crashes on load.
 
 **Scope notes**:
+
 - This PR is **opt-in strict** (CI not yet mandatory). The CI workflow update to `npx playwright install --with-deps chromium` + `CRUMB_QA_REQUIRE_PLAYWRIGHT=1` is queued as a follow-up after the Bagelcode submission deadline (2026-05-03 23:59 KST), to avoid pre-deadline CI infra risk.
 - `playwright` is **not** added as a direct dep — kept as an optional peer (dynamic import, runtime string-built module name to bypass `tsc --noEmit`). Local installation (`npm i -D playwright && npx playwright install chromium`) immediately activates the real smoke for any user / evaluator who wants D2/D6 ground truth.
 
@@ -1644,6 +1763,7 @@ Implements P0-1 of the scoring+ratchet frontier survey (`wiki/synthesis/bagelcod
 - **Verifier extended thinking default**: rewrote the seed in v0.1 layout with explicit `effort = "high"` on every actor, with comments citing **Snell et al. ICLR 2025** ("Scaling LLM Test-Time Compute Optimally" — test-time compute 4× ≈ 14× pretrain) and **CourtEval ACL 2025** (multi-role +12.4%). Verifier is the highest-leverage actor — Critic / Defender steps benefit most from extended thinking budget.
 
 Changes:
+
 - **`.crumb/config.toml`** — full rewrite to v0.1 layout. 5 actors, 3 providers, `effort = "high"` on all. Header documents resolve order + effort mapping + frontier backing.
 - **`src/config/model-config.test.ts`** — +3 regression specs locking the committed config: (a) verifier effort=high + harness=gemini-cli + model=gemini-2.5-pro, (b) all 5 actors carry effort=high (no silent low/med drift), (c) all 3 local providers enabled. Suite total 236/236 (was 233).
 
@@ -1673,8 +1793,6 @@ Discovered while smoke-testing v0.3.0 against `--preset solo`: every real subpro
 - Why a single generic kickoff is right: the sandwich (`agents/<actor>.md`) is the canonical role spec; the prompt is just the wake-up signal. Each actor's first turn is supposed to read the sandwich + `task_ledger` (via `agent-workspace`) and act. A generic kickoff doesn't bias the actor toward any particular branch.
 - This unblocks every real run with `--preset solo` / `bagelcode-cross-3way` / `sdk-enterprise`. Mock adapter was unaffected (it never touches CLI prompts).
 
-
-
 Closes the v0.3.0 storage refactor by giving v0.2.0-and-older users a one-shot move into the new `~/.crumb/projects/<id>/sessions/` layout.
 
 - **`src/session/migrate.ts`** (~110 LOC, 7/7 vitest specs) — `migrateLegacySessions({ cwd, dryRun })` scans `<cwd>/sessions/` and `fs.rename`s each session dir into `~/.crumb/projects/<sha256(canonical(cwd))[:16]>/sessions/`. Atomic per session (single syscall on most filesystems). Idempotent — destination collisions are reported as `already-migrated` and the source is left intact (no data loss). Empty legacy dir is `rmdir`'d after a clean sweep.
@@ -1691,7 +1809,7 @@ Closes the Bagelcode submission UX loop. Reviewers expect `cd crumb && open demo
 
 ### Added — Version graph: `crumb release` + `crumb versions` — v0.3.0 Phase 2b (2026-05-02)
 
-Sessions become *promotable* — `crumb release <session-ulid>` snapshots a WIP session into an immutable milestone under `~/.crumb/projects/<id>/versions/<vN>[-<label>]/` with a TOML manifest, sha256-keyed frozen artifacts, and a `kind=version.released` event appended to the source transcript so replay re-derives the milestone. Realizes the v0.dev (Project → Chat → Version) + Lovable (favorited milestone vs auto-history) hybrid that Phase 1 reserved space for.
+Sessions become _promotable_ — `crumb release <session-ulid>` snapshots a WIP session into an immutable milestone under `~/.crumb/projects/<id>/versions/<vN>[-<label>]/` with a TOML manifest, sha256-keyed frozen artifacts, and a `kind=version.released` event appended to the source transcript so replay re-derives the milestone. Realizes the v0.dev (Project → Chat → Version) + Lovable (favorited milestone vs auto-history) hybrid that Phase 1 reserved space for.
 
 - **`src/session/version.ts`** (~150 LOC, 20/20 vitest specs) — VersionManifest schema v1: `{ name (e.g. v2), label?, released_at, source_session, source_event_id?, parent_version?, goal?, scorecard {D1-D6 + aggregate + verdict}, artifacts_sha256 }`. Helpers: `versionDirName(name,label)` (slugifies label → `v2-combo-bonus`), `nextSequentialVersion(dir)` (scans `^v(\d+)` to find next), `readAllManifests` / `readManifest` / `writeManifest` (TOML via @iarna/toml), `deriveScorecard(events)` (last `judge.score`), `deriveSourceEventId(events)` (`done` → last `judge.score` → last event), `snapshotArtifacts(sessionDir,versionDir)` (real `copyFile` per file with sha256, no links).
 - **`crumb release <session-ulid> [--as vN] [--label "<name>"] [--no-parent]`** — auto-numbers `v<N>` by default; `--as v0.1` overrides; `--label` slugifies into the dir name; `parent_version` is auto-detected as the latest existing manifest unless `--no-parent`. Refuses to overwrite an existing version dir. Appends `kind=version.released` (system, deterministic, tool=`crumb-release@v1`) with `data: { version, label, parent_version, source_event_id, manifest_relpath }` — `manifest_relpath` is project-relative (`versions/<dir>/manifest.toml`) so transcripts replay portably across machines.
@@ -1725,9 +1843,9 @@ Sessions move out of `<cwd>/sessions/` into a per-user, per-project global store
 
 ### Changed — Entry-MD user-intervention guidance (2026-05-02)
 
-Closes the audit's punch-list item #3-#4 ("Entry MD natural-language parsing" + "Coordinator sandwich lacks user.* dispatch guidance"). Every host entry and the coordinator sandwich now document the same 3-surface × 6-data-field user-intervention contract in one voice. Mail requirement #2 (사용자가 협업 과정에 개입) end-to-end coverage: reducer + dispatcher (G1-G6 + G4) → TUI/inbox/JSON event surfaces (PR #16) → host-entry guidance (this PR).
+Closes the audit's punch-list item #3-#4 ("Entry MD natural-language parsing" + "Coordinator sandwich lacks user.\* dispatch guidance"). Every host entry and the coordinator sandwich now document the same 3-surface × 6-data-field user-intervention contract in one voice. Mail requirement #2 (사용자가 협업 과정에 개입) end-to-end coverage: reducer + dispatcher (G1-G6 + G4) → TUI/inbox/JSON event surfaces (PR #16) → host-entry guidance (this PR).
 
-- **`agents/coordinator.md`** — Routing Rules table expanded from 2 user.* entries to 12 (5 user.intervene `data.*` branches + 4 user.pause/resume branches + user.approve + user.veto). Task Ledger Rules updated for the `sandwich_append` fact category. New "User-intervention surfaces" reminder names the 3 modalities (TUI / inbox.txt / `crumb event` JSON shell) and confirms they all write the same JSONL line.
+- **`agents/coordinator.md`** — Routing Rules table expanded from 2 user._ entries to 12 (5 user.intervene `data._`branches + 4 user.pause/resume branches + user.approve + user.veto). Task Ledger Rules updated for the`sandwich_append`fact category. New "User-intervention surfaces" reminder names the 3 modalities (TUI / inbox.txt /`crumb event` JSON shell) and confirms they all write the same JSONL line.
 - **`.claude/skills/crumb/SKILL.md`** §4 — single JSON example replaced with full 3-surface guide + 6-row `data` field semantics table + frontier matrix references.
 - **`.codex/agents/crumb.toml`** §6 — 3-line bullet list replaced with full surface comparison; Codex shell environment gets `inbox.txt` as the 1순위 surface.
 - **`.gemini/extensions/crumb/commands/crumb.toml`** §4 + **`.gemini/extensions/crumb/GEMINI.md`** "사용자 개입" — same expansion adapted to Gemini CLI's verifier-multimodal seat.
