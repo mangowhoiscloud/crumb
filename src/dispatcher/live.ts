@@ -145,18 +145,29 @@ const HARNESS_TO_ADAPTER: Record<Harness, string> = {
  */
 function inferBindingFromAdapter(
   adapterId: string,
-): { harness: Harness; provider: Provider } | null {
+): { harness: Harness; provider: Provider; model: string } | null {
+  // PR-LeakAudit-O1 — return a default model per harness so agent.wake /
+  // agent.stop events get stamped with metadata.model even when no preset
+  // is active (ambient binding fallback). Pre-fix only harness + provider
+  // were returned, so wake/stop events left model=null on the wire (per
+  // 01KQV4CC capybara session — wiki/synthesis/bagelcode-observability-gaps-2026-05-05.md
+  // §1.1 builder agent.wake/stop). The adapter-reported model on agent.stop
+  // (line ~673 below) still wins when present, so this is a baseline only.
+  // Mirrors HARNESS_DEFAULT_MODEL in src/dispatcher/preset-loader.ts; if
+  // that table changes, update here too (or refactor to share — currently
+  // single-call site, no duplication concern per CLAUDE.md "no abstraction
+  // unless 2+ call sites").
   switch (adapterId) {
     case 'claude-local':
-      return { harness: 'claude-code', provider: 'anthropic' };
+      return { harness: 'claude-code', provider: 'anthropic', model: 'claude-sonnet-4-6' };
     case 'codex-local':
-      return { harness: 'codex', provider: 'openai' };
+      return { harness: 'codex', provider: 'openai', model: 'gpt-5.5-codex' };
     case 'gemini-local':
-      return { harness: 'gemini-cli', provider: 'google' };
+      return { harness: 'gemini-cli', provider: 'google', model: 'gemini-3-1-pro' };
     case 'gemini-sdk':
-      return { harness: 'gemini-sdk', provider: 'google' };
+      return { harness: 'gemini-sdk', provider: 'google', model: 'gemini-3-1-pro' };
     case 'mock':
-      return { harness: 'mock', provider: 'none' };
+      return { harness: 'mock', provider: 'none', model: 'fixture-v1' };
     default:
       return null;
   }
@@ -277,16 +288,37 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
       // Lets us distinguish "dispatcher never reached spawn" from "adapter ran but
       // produced no output". Marked private + deterministic so anti-deception/
       // verifier ignore it but `crumb debug` can read it.
+      //
+      // PR-LeakAudit-O4 — body + data carry the resolved (harness, provider,
+      // model, effort) tuple so a single grep on `dispatch.spawn` answers
+      // "what binding did this spawn run on?" without walking forward through
+      // 14 events to find a stamped kind=build. Pre-fix the body listed only
+      // `actor=X adapter=Y sandwich=...` with no binding info.
+      const spawnBindingFallback = inferBindingFromAdapter(adapterId);
+      const spawnHarness = binding?.harness ?? spawnBindingFallback?.harness ?? null;
+      const spawnProvider = binding?.provider ?? spawnBindingFallback?.provider ?? null;
+      const spawnModel = binding?.model ?? spawnBindingFallback?.model ?? null;
+      const spawnEffort = binding?.effort ?? null;
       await deps.writer.append({
         session_id: deps.sessionId,
         from: 'system',
         kind: 'note',
-        body: `dispatch.spawn → actor=${effect.actor} adapter=${adapterId} sandwich=${sandwichPath}`,
+        body:
+          `dispatch.spawn → actor=${effect.actor} adapter=${adapterId}` +
+          (spawnHarness ? ` harness=${spawnHarness}` : '') +
+          (spawnProvider ? ` provider=${spawnProvider}` : '') +
+          (spawnModel ? ` model=${spawnModel}` : '') +
+          (spawnEffort ? ` effort=${spawnEffort}` : '') +
+          ` sandwich=${sandwichPath}`,
         data: {
           actor: effect.actor,
           adapter: adapterId,
           sandwich_path: sandwichPath,
           has_prompt: Boolean(effect.prompt && effect.prompt.length > 0),
+          ...(spawnHarness ? { harness: spawnHarness } : {}),
+          ...(spawnProvider ? { provider: spawnProvider } : {}),
+          ...(spawnModel ? { model: spawnModel } : {}),
+          ...(spawnEffort ? { effort: spawnEffort } : {}),
         },
         metadata: {
           visibility: 'private',
@@ -450,7 +482,13 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
           // codex-local consumes both (--model + -c model_reasoning_effort=...);
           // claude-local / gemini-local accept the fields but cannot pass them
           // to the underlying CLI (API-only) — informational only.
-          model: binding?.model,
+          //
+          // PR-LeakAudit-O6 — when no preset binding is active (ambient mode),
+          // fall back to the inferred binding's model so the env-stamping path
+          // gets CRUMB_MODEL set. Pre-fix this was `binding?.model` only →
+          // ambient subprocesses (researcher, verifier, ambient builder) had
+          // CRUMB_MODEL undefined → emitted events with empty metadata.model.
+          model: binding?.model ?? spawnBindingFallback?.model,
           effort: binding?.effort,
           // v0.5 PR-Inbox-Console — Tier 3 forward. Drained user.* event ids
           // attached to this spawn by the reducer; adapter env wires them
@@ -476,6 +514,17 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
             // never reads them (visibility=private). Throttle: thinking events
             // collapse on the studio side via repeat-badge — emit them all so
             // the user sees activity even when no tool fires for 30+s.
+            //
+            // PR-LeakAudit-O2 — stamp the resolved binding (harness/provider/
+            // model) on every tool.call event. Pre-fix the writer wrote these
+            // events without env-stamp, leaving researcher/verifier/planner-
+            // lead's tool.call streams (126 events in 01KQV4CC) at 0% model
+            // coverage → Studio cost-strip undercounted by ~50% / OTel export
+            // emitted half-empty traces. The binding is known at spawn-time;
+            // pass it through the closure.
+            const toolCallHarness = binding?.harness ?? spawnBindingFallback?.harness;
+            const toolCallProvider = binding?.provider ?? spawnBindingFallback?.provider;
+            const toolCallModel = binding?.model ?? spawnBindingFallback?.model;
             void deps.writer
               .append({
                 session_id: deps.sessionId,
@@ -492,14 +541,26 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
                   visibility: 'private',
                   deterministic: true,
                   tool: 'stream-json-tap@v1',
+                  ...(toolCallHarness ? { harness: toolCallHarness } : {}),
+                  ...(toolCallProvider ? { provider: toolCallProvider } : {}),
+                  ...(toolCallModel ? { model: toolCallModel } : {}),
                 },
               })
               .catch(() => {
                 // Writer failure non-fatal — observability sugar.
               });
           },
-          provider: binding?.provider,
-          harness: binding?.harness,
+          // PR-LeakAudit-O6 (master root-cause fix) — pass the inferred binding
+          // fallback when the active preset has no entry for this actor (ambient
+          // mode). Pre-fix `binding?.harness` was undefined → buildAdapterEnv
+          // didn't set CRUMB_HARNESS env → subprocess `crumb event`'s
+          // stampEnvMetadata no-op'd → emitted events left harness/provider/
+          // model empty. 01KQV4CC capybara session: researcher (0/39) and
+          // verifier (0/58) full blackout. Adding fallback closes ~97 events
+          // worth of model stamping in one fix. (`model:` field above also
+          // gets the same fallback — pre-fix CRUMB_MODEL env was always unset.)
+          provider: binding?.provider ?? spawnBindingFallback?.provider,
+          harness: binding?.harness ?? spawnBindingFallback?.harness,
           ...(builderProvider ? { builderProvider } : {}),
           ...(judgeInputPath ? { judgeInputPath } : {}),
           ...(plannerInputPath ? { plannerInputPath } : {}),

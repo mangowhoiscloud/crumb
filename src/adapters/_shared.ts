@@ -273,11 +273,48 @@ export function parseCodexStreamProgress(line: string): ProgressEvent | null {
  * the dispatcher's agent.stop metadata fold (live.ts:507-514) so studio
  * surfaces real numbers for codex sessions, not zeros.
  */
+/**
+ * PR-LeakAudit-O3 — codex per-model rate table for `cost_usd` computation.
+ *
+ * Pre-fix codex-local agent.stop emitted with `cost_usd=null`. Pricing
+ * sourced from openai.com/api/pricing as of 2026-05; pin in
+ * wiki/references/bagelcode-codex-pricing-2026-05.md and update both
+ * together when rates change.
+ *
+ * Schema: `[input_per_million_usd, output_per_million_usd]`. Cached input
+ * is billed at the input rate per OpenAI's convention (no separate cache
+ * discount as of pricing-v2026-05).
+ *
+ * Default fallback when model is unknown: gpt-5 rates (most common in
+ * codex-local default).
+ */
+export const CODEX_PRICING_USD_PER_1M: Record<string, [number, number]> = {
+  'gpt-5': [1.25, 10],
+  'gpt-5-codex': [1.25, 10],
+  'gpt-5.5': [1.25, 10],
+  'gpt-5.5-codex': [1.25, 10],
+};
+
+export function computeCodexCostUsd(
+  tokensIn: number | undefined,
+  tokensOut: number | undefined,
+  model: string | undefined,
+): number | undefined {
+  if (typeof tokensIn !== 'number' && typeof tokensOut !== 'number') return undefined;
+  const rate = (model && CODEX_PRICING_USD_PER_1M[model]) || CODEX_PRICING_USD_PER_1M['gpt-5'];
+  if (!rate) return undefined;
+  const [inRate, outRate] = rate;
+  const inCost = ((tokensIn ?? 0) * inRate) / 1_000_000;
+  const outCost = ((tokensOut ?? 0) * outRate) / 1_000_000;
+  return inCost + outCost;
+}
+
 export function parseCodexStreamUsage(stdout: string): {
   tokens_in?: number;
   tokens_out?: number;
   cache_read?: number;
   model?: string;
+  cost_usd?: number;
 } | null {
   if (!stdout || stdout.length === 0) return null;
   const lines = stdout.split('\n');
@@ -332,5 +369,10 @@ export function parseCodexStreamUsage(stdout: string): {
   ) {
     return null;
   }
-  return acc;
+  // PR-LeakAudit-O3 — compute cost_usd from token counts × per-model rate
+  // when at least one token field is present. Pre-fix codex agent.stop had
+  // cost_usd=null, so Studio cost-strip + session totals undercounted by
+  // the full builder cost (97% of session input in 01KQV4CC).
+  const cost = computeCodexCostUsd(acc.tokens_in, acc.tokens_out, acc.model);
+  return cost !== undefined ? { ...acc, cost_usd: cost } : acc;
 }

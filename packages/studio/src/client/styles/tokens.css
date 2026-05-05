@@ -66,6 +66,29 @@
   --actor-system: #4a3220;
   --actor-done: #6b8c2a;
 
+  /* PR-LeakAudit-O5 — Per-provider brand colors (single SoT for ServiceMap
+   * Provider Mix bar, Swimlane lane border, CostStrip stacked-area fills,
+   * WaterfallTrace span fills, Sankey edge strokes). Sourced from public
+   * brand kits as of 2026-05; pinned in
+   * wiki/synthesis/bagelcode-observability-gaps-2026-05-05.md §1.5 O5.
+   * All four foreground colors clear WCAG AA on white background.
+   * Pre-fix the panel referenced these vars but they were undefined →
+   * fell back to --primary → all providers rendered same neutral color.
+   *
+   * Anthropic Coral  (claude.ai header / console chrome, 2024 brand refresh)
+   * OpenAI Green     (chat.openai.com message accents / platform sidebar)
+   * Google Blue      (Google brand canonical / Gemini gradient entry stop)
+   * none             (mock / system; Tailwind gray-500)
+   */
+  --provider-anthropic: #d97757;
+  --provider-anthropic-bg: #f6e8dd;
+  --provider-openai: #10a37f;
+  --provider-openai-bg: #e5f4ef;
+  --provider-google: #4285f4;
+  --provider-google-bg: #e8f0fe;
+  --provider-none: #6b7280;
+  --provider-none-bg: #f3f4f6;
+
   /* Radii. */
   --r-xs: 4px;
   --r-sm: 6px;
@@ -135,6 +158,18 @@
   --actor-validator: #ffb287;
   --actor-system: #34343a;
   --actor-done: #c2ef4e;
+
+  /* PR-LeakAudit-O5 — dark-theme provider colors. Slightly brighter than
+   * light theme to maintain contrast against #14110d canvas. The bg
+   * tokens are dark-theme-translucent (12% mix → readable on dark surface). */
+  --provider-anthropic: #f29478;
+  --provider-anthropic-bg: rgba(217, 119, 87, 0.18);
+  --provider-openai: #34c198;
+  --provider-openai-bg: rgba(16, 163, 127, 0.18);
+  --provider-google: #6da4f7;
+  --provider-google-bg: rgba(66, 133, 244, 0.18);
+  --provider-none: #8a92a0;
+  --provider-none-bg: rgba(107, 114, 128, 0.18);
 }
 
 /* Compact density — Datadog Notebook convention; M3+ inherits this from

@@ -30,20 +30,26 @@ describe('parseCodexStreamUsage', () => {
   it('codex experimental_json — root-level input_tokens / output_tokens', () => {
     const stdout = `{"event":"task_complete","input_tokens":1234,"output_tokens":567,"model":"gpt-5.5-codex"}`;
     const usage = parseCodexStreamUsage(stdout);
+    // PR-LeakAudit-O3 — usage now carries cost_usd computed from rate table.
+    // 1234 × $1.25/1M + 567 × $10/1M = $0.001543 + $0.005670 = $0.007213
     expect(usage).toEqual({
       tokens_in: 1234,
       tokens_out: 567,
       model: 'gpt-5.5-codex',
+      cost_usd: 0.0072125,
     });
   });
 
   it('codex — usage block under .usage sub-object', () => {
     const stdout = `{"event":"session_done","usage":{"input_tokens":100,"output_tokens":50,"cached_input_tokens":80}}`;
     const usage = parseCodexStreamUsage(stdout);
+    // PR-LeakAudit-O3 — fallback rate (gpt-5) when model not declared.
+    // 100 × $1.25/1M + 50 × $10/1M = $0.000125 + $0.0005 = $0.000625
     expect(usage).toEqual({
       tokens_in: 100,
       tokens_out: 50,
       cache_read: 80,
+      cost_usd: 0.000625,
     });
   });
 
@@ -52,6 +58,7 @@ describe('parseCodexStreamUsage', () => {
     expect(parseCodexStreamUsage(stdout)).toEqual({
       tokens_in: 900,
       tokens_out: 450,
+      cost_usd: 0.005625,
     });
   });
 
@@ -61,6 +68,7 @@ describe('parseCodexStreamUsage', () => {
       tokens_in: 2000,
       tokens_out: 800,
       cache_read: 1200,
+      cost_usd: 0.0105,
     });
   });
 
@@ -74,6 +82,7 @@ describe('parseCodexStreamUsage', () => {
     expect(usage).toEqual({
       tokens_in: 120,
       tokens_out: 60,
+      cost_usd: 0.0007499999999999999,
     });
   });
 
@@ -90,6 +99,7 @@ describe('parseCodexStreamUsage', () => {
       tokens_in: 120,
       tokens_out: 60,
       model: 'gpt-5',
+      cost_usd: 0.0007499999999999999,
     });
   });
 
@@ -103,12 +113,14 @@ describe('parseCodexStreamUsage', () => {
     expect(parseCodexStreamUsage(stdout)).toEqual({
       tokens_in: 42,
       tokens_out: 17,
+      cost_usd: 0.00022250000000000001,
     });
   });
 
   it('partial usage — only output tokens reported (codex thinking-only spawn)', () => {
     const stdout = `{"usage":{"output_tokens":300}}`;
-    expect(parseCodexStreamUsage(stdout)).toEqual({ tokens_out: 300 });
+    // 0 input + 300 × $10/1M = $0.003
+    expect(parseCodexStreamUsage(stdout)).toEqual({ tokens_out: 300, cost_usd: 0.003 });
   });
 
   it('model field captured even when no token counts are emitted', () => {
@@ -123,7 +135,11 @@ describe('parseCodexStreamUsage', () => {
       `{"event":"broken`, // truncated, JSON.parse will throw
       `{"event":"task_complete","input_tokens":1,"output_tokens":1}`,
     ].join('\n');
-    expect(parseCodexStreamUsage(stdout)).toEqual({ tokens_in: 1, tokens_out: 1 });
+    expect(parseCodexStreamUsage(stdout)).toEqual({
+      tokens_in: 1,
+      tokens_out: 1,
+      cost_usd: 0.00001125,
+    });
   });
 
   it('returns null when every candidate sub-object is missing the canonical fields', () => {
