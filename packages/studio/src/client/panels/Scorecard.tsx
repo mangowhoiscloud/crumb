@@ -30,6 +30,7 @@ import {
   buildJudgeSnapshot,
   dimSeries,
   extractJudgeEvents,
+  extractScoringEvents,
   verdictTone,
   type DimRecord,
 } from '../lib/scoring';
@@ -39,13 +40,18 @@ export function Scorecard() {
   const sessionId = useActiveSession();
   const stream = useTranscriptStream(500);
 
+  // PR #235 — `scoring` includes step.judge sub-step events for live radar
+  // updates during CourtEval (~30-60s). Sparkline series stays on
+  // judge.score / verify.result final events only (sparkline is round-over-
+  // round trend, not within-round noise).
+  const scoring = useMemo(() => extractScoringEvents(stream.events), [stream.events]);
   const judges = useMemo(() => extractJudgeEvents(stream.events), [stream.events]);
   const lastSnap = useMemo(
-    () => (judges.length > 0 ? buildJudgeSnapshot(judges[judges.length - 1]!) : null),
-    [judges],
+    () => (scoring.length > 0 ? buildJudgeSnapshot(scoring[scoring.length - 1]!) : null),
+    [scoring],
   );
   const prevSnap = useMemo(
-    () => (judges.length > 1 ? buildJudgeSnapshot(judges[judges.length - 2]!) : null),
+    () => (judges.length > 0 ? buildJudgeSnapshot(judges[judges.length - 1]!) : null),
     [judges],
   );
   const series = useMemo(() => dimSeries(judges), [judges]);
@@ -71,8 +77,15 @@ export function Scorecard() {
     }));
   const aggregate = lastSnap?.aggregate ?? null;
   const verdict = lastSnap?.verdict ?? null;
+  const partial = lastSnap?.partial === true;
   const delta =
     aggregate != null && prevSnap?.aggregate != null ? aggregate - prevSnap.aggregate : null;
+  // PR #235 — pull the CourtEval sub-step name from the body when partial,
+  // for inline label like "Grader 12.0/30 → ..." (mid-round visibility).
+  const partialLabel = partial
+    ? (lastSnap?.event.body?.match(/CourtEval\s+(Grader|Critic|Defender|Re-?grader)/i)?.[1] ??
+      'partial')
+    : null;
 
   return (
     <Strip>
@@ -83,10 +96,21 @@ export function Scorecard() {
           gridTemplateColumns: '160px 96px 1fr',
           gap: 'var(--space-3)',
           alignItems: 'center',
+          opacity: partial ? 0.7 : 1,
         }}
+        title={
+          partial
+            ? `mid-round CourtEval ${partialLabel ?? 'sub-step'} — final scores will land on judge.score`
+            : undefined
+        }
       >
-        <Composite aggregate={aggregate} verdict={verdict} delta={delta} />
-        <Radar records={records} />
+        <Composite
+          aggregate={aggregate}
+          verdict={verdict}
+          delta={delta}
+          partialLabel={partialLabel}
+        />
+        <Radar records={records} dashed={partial} />
         <Rows records={records} />
       </div>
     </Strip>
@@ -114,10 +138,12 @@ function Composite({
   aggregate,
   verdict,
   delta,
+  partialLabel,
 }: {
   aggregate: number | null;
   verdict: import('../../server/types').Verdict | null;
   delta: number | null;
+  partialLabel?: string | null;
 }) {
   const aggStr = aggregate != null ? aggregate.toFixed(1) : '—';
   const tone = verdictTone(verdict);
@@ -154,6 +180,23 @@ function Composite({
         >
           {verdict ?? 'pending'}
         </span>
+        {partialLabel && (
+          <span
+            title="CourtEval mid-round — partial scores; final values land on judge.score"
+            style={{
+              fontSize: 9,
+              fontFamily: 'var(--font-mono)',
+              padding: '2px 6px',
+              borderRadius: 'var(--r-pill)',
+              border: '1px dashed var(--ink-tertiary)',
+              color: 'var(--ink-tertiary)',
+              letterSpacing: '0.3px',
+              textTransform: 'uppercase',
+            }}
+          >
+            ⏳ {partialLabel}
+          </span>
+        )}
         {delta != null && delta !== 0 && (
           <span
             style={{
@@ -172,8 +215,11 @@ function Composite({
   );
 }
 
-/** 6-axis radar (CourtEval paper convention). 80×80 SVG, polar coords. */
-function Radar({ records }: { records: DimRecord[] }) {
+/** 6-axis radar (CourtEval paper convention). 80×80 SVG, polar coords.
+ *  PR #235 — `dashed` true during step.judge sub-step rounds; renders the
+ *  fill polygon with a dashed stroke + reduced fill so it visually reads
+ *  "in progress" vs the solid final judge.score. */
+function Radar({ records, dashed = false }: { records: DimRecord[]; dashed?: boolean }) {
   const W = 80;
   const cx = W / 2;
   const cy = W / 2;
@@ -223,9 +269,10 @@ function Radar({ records }: { records: DimRecord[] }) {
       })}
       <polygon
         points={points}
-        fill="color-mix(in oklab, var(--primary) 25%, transparent)"
+        fill={`color-mix(in oklab, var(--primary) ${dashed ? 12 : 25}%, transparent)`}
         stroke="var(--primary)"
         strokeWidth={1}
+        strokeDasharray={dashed ? '2 2' : undefined}
       />
     </svg>
   );
