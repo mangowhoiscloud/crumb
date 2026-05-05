@@ -270,6 +270,99 @@ class SlowSpawnAdapter implements Adapter {
   }
 }
 
+describe('task #61 gate fix — user.resume unblocks state.done', () => {
+  /**
+   * Pre-fix: drainReduce's outer gate `!state.done` blocked the loop
+   * once a budget guard set state.done=true. The PR-G7-C inner check
+   * that cleared done for user.intervene/user.resume was unreachable —
+   * the gate already exited the loop. Effect: `crumb resume --force`
+   * appended user.resume but tail's onMessage→drainReduce sat blocked,
+   * silently losing the spawn.
+   *
+   * Post-fix: peek the next message in the queue; let user.intervene /
+   * user.resume through even when state.done is set. The inner clear
+   * is now reachable + makes the spawn effect dispatch.
+   */
+  it('spawns next_speaker when user.resume arrives after state.done was set', async () => {
+    _resetWriterRegistryForTests();
+    const { sessionDir, transcriptPath, repoRoot } = await makeSession();
+    const sessionId = 'sess-gate-fix-1';
+
+    // Seed a transcript that lands on state.done=true with
+    // next_speaker='builder' set by a prior handoff.rollback. This
+    // mimics the real footgun: verifier emitted handoff.rollback after
+    // token_exhausted, then `crumb resume --force` is invoked.
+    const seed = new TranscriptWriter({ path: transcriptPath, sessionId });
+    await seed.append({
+      session_id: sessionId,
+      from: 'system',
+      kind: 'session.start',
+      body: `session ${sessionId} started`,
+    });
+    await seed.append({
+      session_id: sessionId,
+      from: 'user',
+      kind: 'goal',
+      body: 'gate fix repro',
+    });
+    await seed.append({
+      session_id: sessionId,
+      from: 'verifier',
+      kind: 'handoff.rollback',
+      data: { deviation: { type: 'Important' }, suggested_change: 'fix bug' },
+    });
+    // done(token_exhausted) sets state.done=true on replay.
+    await seed.append({
+      session_id: sessionId,
+      from: 'system',
+      kind: 'done',
+      body: 'token_exhausted',
+    });
+    await seed.append({
+      session_id: sessionId,
+      from: 'system',
+      kind: 'session.end',
+      body: 'session terminated: token_exhausted',
+    });
+
+    _resetWriterRegistryForTests();
+
+    // Adapter that records which actor was asked to spawn — that's what
+    // tells us whether the rollback's spawn(builder) actually dispatched.
+    const spawnedActors: string[] = [];
+    class RecordingAdapter implements Adapter {
+      readonly id = 'mock';
+      async health(): Promise<{ ok: boolean }> {
+        return { ok: true };
+      }
+      async spawn(req: SpawnRequest): Promise<SpawnResult> {
+        spawnedActors.push(req.actor);
+        // Don't emit anything — the test only cares whether spawn was
+        // called for 'builder'. Returning quickly lets the watchdog
+        // close the session naturally on idle.
+        return { exitCode: 0, stdout: '', stderr: '', durationMs: 0 };
+      }
+    }
+
+    await runSession({
+      goal: 'gate fix repro',
+      sessionDir,
+      sessionId,
+      repoRoot,
+      adapterOverride: 'mock',
+      idleTimeoutMs: 300,
+      forceResumeKick: true,
+      extraAdapters: [new RecordingAdapter()],
+    });
+
+    // Pre-fix: spawnedActors stays [] because the user.resume kick
+    // appended by forceResumeKick sat behind the gate.
+    // Post-fix: spawnedActors contains 'builder' (next_speaker after
+    // replay set by handoff.rollback).
+    expect(spawnedActors).toContain('builder');
+  }, 15_000);
+});
+
 describe('v0.4 immediate-wake — reduce/dispatch decoupling', () => {
   it('reduces terminal events while prior spawn is still in flight', async () => {
     _resetWriterRegistryForTests();
