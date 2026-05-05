@@ -464,7 +464,24 @@ export function stampEnvMetadata(draft: DraftMessage, env: NodeJS.ProcessEnv): D
       mutated = true;
     }
   }
-  return mutated ? { ...draft, metadata: md } : draft;
+  // PR-LeakAudit-O8 — auto-stamp parent_event_id from CRUMB_WAKE_EVENT_ID
+  // when the actor's draft doesn't set it explicitly. Backfills the
+  // step.socratic / step.concept / step.research / step.design / spec /
+  // handoff.requested chain so Studio waterfall + OTel parent-span
+  // hierarchy reads correctly. Actor can override by setting
+  // parent_event_id explicitly (e.g. handoff.rollback referencing a
+  // specific build event).
+  const wakeEventId = env.CRUMB_WAKE_EVENT_ID;
+  let parentMutated = false;
+  let parentDraft = draft;
+  if (wakeEventId && draft.parent_event_id === undefined) {
+    parentDraft = { ...parentDraft, parent_event_id: wakeEventId };
+    parentMutated = true;
+  }
+  if (mutated || parentMutated) {
+    return { ...parentDraft, metadata: md };
+  }
+  return draft;
 }
 
 async function cmdEvent(args: ParsedArgs): Promise<void> {

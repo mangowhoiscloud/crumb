@@ -574,6 +574,12 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
           ...(effect.consumed_intervene_ids && effect.consumed_intervene_ids.length > 0
             ? { consumedIntervenIds: effect.consumed_intervene_ids }
             : {}),
+          // PR-LeakAudit-O8 — forward agent.wake event id so the actor
+          // subprocess's `crumb event` invocations can auto-stamp
+          // parent_event_id on every emission. Closes the 0% backref
+          // coverage on step.socratic / step.concept / step.research /
+          // step.design / spec emissions.
+          wakeEventId: wakeId,
           // PR-VideoFlow — researcher spawn carries the goal's video URL list
           // when present. Adapters inline the URLs into the prompt body so
           // the LLM has explicit access without depending on tool-use to
