@@ -4,7 +4,35 @@ All notable changes to Crumb are documented here. Format: [Keep a Changelog 1.1.
 
 ## [Unreleased]
 
-### Fixed — PR-VideoFlow: researcher actually receives video URLs (2026-05-05)
+### Fixed — PR-VideoFlow Round 2: re-introduce minimal gemini-sdk for video Part construction (2026-05-05)
+
+Grounding research mid-PR-#230 against ai.google.dev/gemini-api/docs/video-understanding + google-gemini/gemini-cli issues #1691 / #3311 / #15634 + 2026-05 official samples revealed that **gemini-cli `-p` mode does NOT auto-ingest YouTube URLs as video**. The Gemini API requires a structured `Part(fileData=FileData(fileUri=...))`; gemini-cli's web_fetch / urlContext explicitly excludes YouTube; every OSS "Gemini + YouTube" project bypasses the CLI and calls the SDK directly. PR #228's "drop gemini-sdk, route video through gemini-cli" decision was based on the (incorrect) assumption that gemini-cli would handle YouTube natively — actually it would have produced text-only LLM hallucination of "video evidence", which is exactly the failure mode anti-deception Rule 5 (D5=0) was designed to catch.
+
+PR #230 was reopened as Round 2 with a re-introduced minimal gemini-sdk adapter scoped to one job: video Part construction.
+
+- **`src/adapters/gemini-sdk.ts`** (new, ~270 LOC vs the retired 407 LOC) — verifies against `@google/genai` v1.52.0:
+  - **camelCase API** (`fileData.fileUri`, `responseMimeType`, `responseSchema`, `usageMetadata`). The pre-PR-#228 adapter used snake_case which would have failed TS typecheck against the published types — explaining unreliable behavior in practice.
+  - **mimeType omitted** for YouTube (matches official samples).
+  - **Dual auth**: `GOOGLE_API_KEY` (precedence) → `GEMINI_API_KEY` (fallback) — same order as gemini-cli.
+  - **Structured output**: `responseMimeType: 'application/json'` + `responseSchema` enforces extraction shape at the API boundary.
+  - **Bounded retries**: 4× exponential backoff (1s/2s/4s/8s + jitter) on `429`/`RESOURCE_EXHAUSTED`/`5xx` (JS SDK has no built-in retry).
+  - **Cache_key dedup**: `sha256(uri + model + prompt_version)` on every `step.research.video` event; transcript scan skips network on replay hits.
+  - **Scope**: YouTube watch / shorts / youtu.be only. Local Files-API path deferred (60+ LOC + separate quota; not the recruitment-task selling point).
+  - **Re-uses PR #230 plumbing**: `req.videoRefs` (SpawnRequest field added in PR #230) replaces the previous transcript re-parse.
+- **Reducer**: `pickAdapter('researcher')` returns `'gemini-sdk'` for video, `'claude-local'` for non-video (was `'gemini-local'` for video in PR #230's first round). Existing test updated to assert `gemini-sdk`.
+- **Dispatcher**: `HARNESS_TO_ADAPTER['gemini-sdk'] = 'gemini-sdk'` (was rebound to `'gemini-local'` in PR #228); `inferBindingFromAdapter` re-adds the `'gemini-sdk'` case.
+- **Coordinator**: `GeminiSdkAdapter` re-imported and re-registered.
+- **Health probe**: `src/helpers/adapter-health.ts` re-adds the `'gemini-sdk'` env probe (`GOOGLE_API_KEY ?? GEMINI_API_KEY`).
+- **Studio doctor**: `gemini-sdk` row re-added to the catalogue (5 entries again). `probeAdapters` now accepts both `GEMINI_API_KEY` and `GOOGLE_API_KEY` for the `gemini-sdk` row, mirroring the adapter's own resolution.
+- **NewSessionForm**: Video research toggle visibility keys on `gemini-sdk` (was `gemini-cli-local` in Round 1). `bagelcode-video-research` chip's `requires` updated.
+- **Preset**: `bagelcode-video-research.toml` rebinds researcher to `harness="gemini-sdk"` with deprecation note explaining the Round 1 → Round 2 reversal.
+- **Sandwich** (`agents/researcher.md`): §2 leader rewritten to admit reality — "the adapter, not this sandwich or the LLM, owns the SDK call. You read this as the prompt body the SDK pairs with the video Part." Drops the misleading "gemini-cli native YouTube URL ingestion" claim.
+- **Tests**: 3 new doctor cases (`gemini-sdk` env-keyed: missing both / GEMINI_API_KEY set / GOOGLE_API_KEY fallback). 5-entry catalogue assertion. Reducer test asserts `gemini-sdk` (not `gemini-local`) for video case. Total: 581 tests pass (was 578).
+- **`@google/genai` v1.52.0** added as production dependency (was previously absent — PR #228 dropped it). Lazy-loaded via dynamic import so non-video sessions don't pay the install cost.
+
+Citations: [video-understanding](https://ai.google.dev/gemini-api/docs/video-understanding) / [structured-output](https://ai.google.dev/gemini-api/docs/structured-output) / [api-key precedence](https://ai.google.dev/gemini-api/docs/api-key) / [issue #1691 unimplemented](https://github.com/google-gemini/gemini-cli/issues/1691) / [issue #3311 closed not-planned](https://github.com/google-gemini/gemini-cli/issues/3311) / [@google/genai v1.52.0](https://www.npmjs.com/package/@google/genai).
+
+### Fixed — PR-VideoFlow Round 1: researcher actually receives video URLs (2026-05-05)
 
 Closes the V1-V6 GAPs surfaced during PR #228 post-merge audit. PR #228 routed the researcher's video case to `gemini-local` (was `gemini-sdk` → silently substituted to `claude-local`), but the URLs themselves never reached the gemini-cli subprocess: SpawnRequest had no `videoRefs` field, the dispatcher passed nothing, and the `gemini-local` adapter only ran `gemini -p <DEFAULT_SPAWN_PROMPT> --system-prompt <sandwich>`. Researcher's `agents/researcher.md:104` "For each accepted video_ref, **call the SDK** with prompt structure" reflected the retired gemini-sdk pattern; under gemini-cli, the LLM had no way to know which URLs to process unless it tool-called `cat $CRUMB_TRANSCRIPT_PATH` (`--yolo` mode + tool reliability uncertain).
 

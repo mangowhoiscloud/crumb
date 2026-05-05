@@ -1308,15 +1308,15 @@ function pickAdapter(
     return 'claude-local';
   }
   if (actor === 'researcher') {
-    // PR-DropGeminiSdk: video path now routes through gemini-cli (native
-    // YouTube URL ingestion via Gemini 3.1 Pro). The gemini-sdk adapter
-    // was removed; legacy presets that still name harness="gemini-sdk"
-    // get silently rebound to gemini-local via HARNESS_TO_ADAPTER.
-    //  - has video → gemini-local (gemini-cli + Gemini 3.1 Pro)
-    //  - no video → claude-local (LLM-driven text research per
-    //    agents/researcher.md step 1+3 fallback: read wiki references,
-    //    identify 3-5 reference games, distill design lessons).
-    return state.goal_has_video_refs ? 'gemini-local' : 'claude-local';
+    // PR-VideoFlow-Round2 (2026-05-05): video path routes through gemini-sdk,
+    // not gemini-cli. Grounding against ai.google.dev/gemini-api/docs/video-
+    // understanding showed the API requires structured Part(fileData=...) for
+    // YouTube URLs; gemini-cli's `-p` mode passes only text and YouTube URLs
+    // are NOT auto-ingested as video (issue #1691 unimplemented; urlContext
+    // excludes YouTube). The minimal SDK adapter (~270 LOC, scope-limited to
+    // video Part construction) is the only honest D5-grounded path. Text-only
+    // research still routes to claude-local.
+    return state.goal_has_video_refs ? 'gemini-sdk' : 'claude-local';
   }
   return 'claude-local';
 }

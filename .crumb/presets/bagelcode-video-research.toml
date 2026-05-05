@@ -31,11 +31,14 @@ sandwich = "agents/coordinator.md"
 sandwich = "agents/planner-lead.md"
 
 # researcher (★ — 이 preset 의 핵심)
-# PR-DropGeminiSdk: gemini-sdk adapter was removed; gemini-cli now serves
-# the video research path natively (Gemini 3.1 Pro YouTube URL ingestion).
+# PR-VideoFlow-Round2 (2026-05-05): re-bound to gemini-sdk after grounding
+# revealed gemini-cli has no video pipeline (issue #1691 unimplemented;
+# urlContext excludes YouTube). The minimal SDK adapter scope-limits to
+# YouTube video Part construction (`fileData.fileUri`); non-video research
+# still falls through to claude-local via reducer pickAdapter.
 [actors.researcher]
 sandwich = "agents/researcher.md"
-harness  = "gemini-cli"
+harness  = "gemini-sdk"
 provider = "google"
 model    = "gemini-3-1-pro"
 

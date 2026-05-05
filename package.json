@@ -76,6 +76,7 @@
     "node": ">=18.0.0"
   },
   "dependencies": {
+    "@google/genai": "^1.52.0",
     "@iarna/toml": "^2.2.5",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "ajv": "^8.20.0",

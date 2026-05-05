@@ -49,6 +49,21 @@ async function probeUncached(adapterId: string): Promise<AdapterHealth> {
   switch (adapterId) {
     case 'mock':
       return { healthy: true, reason: 'mock adapter' };
+    case 'gemini-sdk': {
+      // PR-VideoFlow-Round2 — env-only probe. GOOGLE_API_KEY (precedence) or
+      // GEMINI_API_KEY (fallback) per gemini-cli's own resolution order. We
+      // do NOT probe @google/genai resolvability here — the adapter handles
+      // that lazily so a session that never spawns researcher doesn't pay
+      // the dynamic-import cost.
+      const present = !!(process.env.GOOGLE_API_KEY ?? process.env.GEMINI_API_KEY);
+      return present
+        ? { healthy: true, reason: 'GOOGLE_API_KEY / GEMINI_API_KEY env present' }
+        : {
+            healthy: false,
+            reason:
+              'GOOGLE_API_KEY (or GEMINI_API_KEY) env not set — gemini-sdk needs the Gemini Developer API key for video Part construction',
+          };
+    }
     case 'claude-local':
       return runBinaryProbe('claude');
     case 'codex-local':

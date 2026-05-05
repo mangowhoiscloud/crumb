@@ -56,8 +56,11 @@ const PRESETS: Preset[] = [
   {
     id: 'bagelcode-video-research',
     label: 'video-research',
-    description: 'researcher=gemini-cli (Gemini 3.1 Pro), rest=ambient',
-    requires: ['claude-local', 'gemini-cli-local'],
+    description: 'researcher=gemini-sdk (Gemini 3.1 Pro video Part), rest=ambient',
+    // PR-VideoFlow-Round2 — gemini-sdk is the only path that ingests
+    // YouTube as a structured fileData.fileUri Part. Requires GEMINI_API_KEY
+    // (or GOOGLE_API_KEY) — gemini-cli's OAuth doesn't unlock the SDK path.
+    requires: ['claude-local', 'gemini-sdk'],
   },
 ];
 
@@ -90,11 +93,17 @@ export function NewSessionForm({ adapters, onSpawned }: Props) {
     [adapters],
   );
 
-  // Video research is only meaningful when gemini-cli-local is wired up.
-  const geminiAvailable = useMemo(
-    () => installedAdapters.some((a) => a.id === 'gemini-cli-local'),
+  // Video research requires gemini-sdk (Gemini API key) — gemini-cli has no
+  // video pipeline. PR-VideoFlow-Round2 grounding (2026-05-05) confirmed
+  // YouTube URLs in `gemini -p` text aren't auto-ingested as video; only the
+  // SDK's structured `Part(fileData.fileUri)` produces grounded D5 evidence.
+  // Toggle stays hidden until the SDK adapter is authenticated.
+  const geminiSdkAvailable = useMemo(
+    () => installedAdapters.some((a) => a.id === 'gemini-sdk'),
     [installedAdapters],
   );
+  // Legacy alias kept locally to minimize JSX diff below.
+  const geminiAvailable = geminiSdkAvailable;
 
   const presetIsRunnable = (p: Preset): boolean =>
     p.requires.every((req) => installedAdapters.some((a) => a.id === req));

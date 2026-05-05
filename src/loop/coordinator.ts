@@ -32,6 +32,7 @@ import { AdapterRegistry, type Adapter } from '../adapters/types.js';
 import { ClaudeLocalAdapter } from '../adapters/claude-local.js';
 import { CodexLocalAdapter } from '../adapters/codex-local.js';
 import { GeminiLocalAdapter } from '../adapters/gemini-local.js';
+import { GeminiSdkAdapter } from '../adapters/gemini-sdk.js';
 import { MockAdapter } from '../adapters/mock.js';
 import { renderSummary } from '../summary/render.js';
 import { serialize as serializeExport } from '../exporter/otel.js';
@@ -149,6 +150,7 @@ export async function runSession(opts: RunOptions): Promise<{ state: CrumbState 
   registry.register(new ClaudeLocalAdapter());
   registry.register(new CodexLocalAdapter());
   registry.register(new GeminiLocalAdapter());
+  registry.register(new GeminiSdkAdapter());
   registry.register(new MockAdapter());
   for (const a of opts.extraAdapters ?? []) registry.register(a);
 

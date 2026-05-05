@@ -1080,11 +1080,11 @@ describe('reducer', () => {
   });
 
   // researcher actor routing — pickAdapter('researcher') routes by
-  // goal.data.video_refs presence (set in the goal reducer case →
-  // state.goal_has_video_refs):
-  //   - has video → 'gemini-local' (gemini-cli + Gemini 3.1 Pro, native
-  //     YouTube URL ingestion). PR-DropGeminiSdk: was 'gemini-sdk'; the
-  //     SDK adapter was retired and gemini-cli is the single Gemini path.
+  // goal.data.video_refs presence:
+  //   - has video → 'gemini-sdk' (Gemini API structured fileData.fileUri Part —
+  //     gemini-cli has no video pipeline per ai.google.dev grounding 2026-05-05;
+  //     Issue #1691 unimplemented; urlContext excludes YouTube. The SDK is the
+  //     only honest D5-grounded path, scope-limited to video Part construction).
   //   - no video  → 'claude-local' (LLM-driven text research).
 
   it('v0.3.1: handoff.requested(to=researcher) with no video_refs → spawn(researcher, claude-local)', () => {
@@ -1107,7 +1107,7 @@ describe('reducer', () => {
     });
   });
 
-  it('handoff.requested(to=researcher) with video_refs → spawn(researcher, gemini-local) carrying video_refs', () => {
+  it('handoff.requested(to=researcher) with video_refs → spawn(researcher, gemini-sdk) carrying video_refs', () => {
     let s = initialState('sess-test');
     // Prime state via a goal event that carries video_refs.
     const goal = fixed({
@@ -1131,14 +1131,14 @@ describe('reducer', () => {
       to: 'researcher',
     });
     const { effects } = reduce(s, handoff);
-    // PR-VideoFlow — spawn effect carries the URL list so the dispatcher
-    // can pass it to SpawnRequest.videoRefs and adapters can inline into
-    // the prompt body. Pre-fix the URLs were dropped between reducer and
-    // adapter; gemini-cli received only the sandwich + DEFAULT_SPAWN_PROMPT.
+    // PR-VideoFlow-Round2 — spawn effect carries the URL list so the
+    // dispatcher passes it to SpawnRequest.videoRefs, and the gemini-sdk
+    // adapter constructs `Part(fileData.fileUri)` per video — the only path
+    // that produces grounded D5 evidence (gemini-cli has no video pipeline).
     expect(effects[0]).toMatchObject({
       type: 'spawn',
       actor: 'researcher',
-      adapter: 'gemini-local',
+      adapter: 'gemini-sdk',
       video_refs: ['https://www.youtube.com/watch?v=abc', 'https://www.youtube.com/shorts/xyz'],
     });
   });

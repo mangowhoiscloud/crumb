@@ -4,7 +4,7 @@
   "actors": {
     "coordinator": "587c648512f243edcc097d5dd3e430adbab66b8ef44a4da646ecd9b86319f551",
     "planner-lead": "4e7e889671162a013a161bade7b8df5d191643cd00a93af2a7ec128d78b3ae4b",
-    "researcher": "72477af7a38a598ec6aea9fe57647feebc8998cc7c85b1ee5a11e5b256594f67",
+    "researcher": "9404bf1e16e2bb3b0a122895c28d7ae2a1334ba5b49126b7afa45aba5d03f4c1",
     "builder": "df7a9888c1d2fce78ff29fc21ef27dd4fc4335ebd8d26a72034d28ce15ce9822",
     "verifier": "077a3896ae3000e4bac45039e397040ea0fb7ad74b6e524831b771c360f6972a"
   }
