@@ -59,7 +59,11 @@ const PRESETS: Preset[] = [
     id: 'sdk-enterprise',
     label: 'sdk-enterprise',
     description: 'API key direct',
-    requires: ['gemini-sdk'],
+    // sdk-enterprise drives anthropic/openai/google SDKs through the
+    // claude-local / codex-local / gemini-cli-local adapters with API-key
+    // auth. We gate on gemini-cli-local as the visible Gemini path; the
+    // SDK key probes (ANTHROPIC_API_KEY etc.) happen inside the adapter.
+    requires: ['gemini-cli-local'],
   },
 ];
 
@@ -78,9 +82,9 @@ export function NewSessionForm({ adapters, onSpawned }: Props) {
     verifier: {},
   });
   // v0.5 PR-Video — research video URLs (YouTube / mp4 / file path) sent
-  // as goal.data.video_refs. Toggle hides itself unless gemini-sdk OR
-  // gemini-cli-local is available + authenticated; researcher actor
-  // routes to gemini-sdk's multimodal video path when set, else stays
+  // as goal.data.video_refs. Toggle hides itself unless gemini-cli-local
+  // is available + authenticated; researcher actor routes to gemini-cli's
+  // native YouTube URL path (Gemini 3.1 Pro) when set, else stays
   // text-only.
   const [videoOn, setVideoOn] = useState(false);
   const [videoRefsText, setVideoRefsText] = useState('');
@@ -92,12 +96,9 @@ export function NewSessionForm({ adapters, onSpawned }: Props) {
     [adapters],
   );
 
-  // Video research is only meaningful when a gemini path is wired up.
+  // Video research is only meaningful when gemini-cli-local is wired up.
   const geminiAvailable = useMemo(
-    () =>
-      installedAdapters.some(
-        (a) => a.id === 'gemini-sdk' || a.id === 'gemini-cli-local',
-      ),
+    () => installedAdapters.some((a) => a.id === 'gemini-cli-local'),
     [installedAdapters],
   );
 
@@ -132,7 +133,7 @@ export function NewSessionForm({ adapters, onSpawned }: Props) {
       // v0.5 PR-Video — video_refs only when gemini is available AND
       // toggle is on AND textarea has at least one non-empty line. Goal
       // reducer flips state.goal_has_video_refs which routes researcher
-      // to the gemini-sdk video path (10fps frame sampling).
+      // to the gemini-cli video path (Gemini 3.1 Pro native YouTube URL).
       if (videoOn && geminiAvailable) {
         const refs = videoRefsText
           .split('\n')
@@ -220,9 +221,9 @@ export function NewSessionForm({ adapters, onSpawned }: Props) {
 
       {/* v0.5 PR-Video — gemini-only toggle. Hidden entirely when no
           gemini adapter is installed + authed. Researcher actor routes
-          to the gemini-sdk multimodal video path when refs[] non-empty
-          (10fps frame sampling, native YouTube URL); else stays
-          text-only via claude-local / ambient. */}
+          to the gemini-cli video path when refs[] non-empty (Gemini 3.1
+          Pro, native YouTube URL); else stays text-only via claude-local
+          / ambient. */}
       {geminiAvailable && (
         <div style={{ fontSize: 12 }}>
           <label

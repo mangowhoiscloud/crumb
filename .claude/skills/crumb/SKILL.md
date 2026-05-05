@@ -241,7 +241,7 @@ The v2 "4 inline sub-steps inside Engineering Lead" → v0.1's **builder + verif
 |---|---|---|
 | coordinator | `agents/coordinator.md` | (host-inline routing) |
 | planner-lead | `agents/planner-lead.md` | phase A: socratic + concept (handoff researcher); phase B (resumed): design + synth (2 specialist inline + game-design contract) |
-| **researcher** ★ (v0.3.0) | `agents/researcher.md` | step.research.video × N + step.research synthesis (gemini-sdk: Gemini 3.1 Pro native YouTube URL @ 10fps) |
+| **researcher** ★ (v0.3.0) | `agents/researcher.md` | step.research.video × N + step.research synthesis (gemini-cli: Gemini 3.1 Pro native YouTube URL ingestion) |
 | **builder** ★ | `agents/builder.md` | step.builder + step.qa (Builder + QA inline) |
 | (effect) qa_check | (no sandwich) | dispatcher emits `kind=qa.result` (deterministic, no LLM) |
 | **verifier** ★ | `agents/verifier.md` | step.judge × 4 (grader/critic/defender/regrader, CourtEval) + reviewer persona |
@@ -284,7 +284,7 @@ Applies before the session starts / from the next session onward. Pick whichever
 | Direct edit | `.crumb/config.toml` (TOML, gitignored) | When git-history tracking is needed in production env |
 
 **Value format** (resolve order: config.toml → preset.actors → preset.[defaults] → ambient → fallback):
-- `harness ∈ {claude-code, codex, gemini-cli, gemini-sdk, anthropic-sdk, openai-sdk, google-sdk, mock}`
+- `harness ∈ {claude-code, codex, gemini-cli, anthropic-sdk, openai-sdk, google-sdk, mock}` (legacy `gemini-sdk` still parses for replay-compat but rebinds to gemini-cli at runtime)
 - `model` — canonical form from `MODEL_CATALOG` (per-provider, top-down high→low). Gemini IDs accept both dot and dash forms (`gemini-3.1-pro` ↔ `gemini-3-1-pro`).
 - `effort ∈ {low, med, high}` — maps to Anthropic `budget_tokens` (8K/24K/64K) / OpenAI `reasoning.effort` / Gemini `thinking_budget`.
 - `providers.<id>.enabled` (boolean) — when a provider is disabled, the dispatcher falls back to `claude-local` and emits `kind=note` to surface the substitution.

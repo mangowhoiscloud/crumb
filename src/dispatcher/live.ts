@@ -120,12 +120,19 @@ const ACTOR_TO_SANDWICH: Partial<Record<Actor, string>> = {
   researcher: 'agents/researcher.md',
 };
 
-/** Harness → adapter id mapping for preset bindings. v0.3.0 added gemini-sdk for the researcher actor (Gemini 3.1 Pro native YouTube URL + 10fps frame sampling — gemini-cli has p1-unresolved video bugs). */
+/**
+ * Harness → adapter id mapping for preset bindings. The 'gemini-sdk' value
+ * is kept on the Harness type for replay-compat (old transcripts have
+ * metadata.harness='gemini-sdk' from v0.3.0 sessions) and now silently
+ * rebinds to the gemini-local adapter — the gemini-sdk adapter and its
+ * runtime registration were removed in PR-DropGeminiSdk. Researcher's
+ * video path runs through gemini-cli's native YouTube URL ingestion now.
+ */
 const HARNESS_TO_ADAPTER: Record<Harness, string> = {
   'claude-code': 'claude-local',
   codex: 'codex-local',
   'gemini-cli': 'gemini-local',
-  'gemini-sdk': 'gemini-sdk',
+  'gemini-sdk': 'gemini-local',
   'anthropic-sdk': 'claude-local',
   'openai-sdk': 'codex-local',
   'google-sdk': 'gemini-local',
@@ -164,8 +171,6 @@ function inferBindingFromAdapter(
       return { harness: 'codex', provider: 'openai', model: 'gpt-5.5-codex' };
     case 'gemini-local':
       return { harness: 'gemini-cli', provider: 'google', model: 'gemini-3-1-pro' };
-    case 'gemini-sdk':
-      return { harness: 'gemini-sdk', provider: 'google', model: 'gemini-3-1-pro' };
     case 'mock':
       return { harness: 'mock', provider: 'none', model: 'fixture-v1' };
     default:

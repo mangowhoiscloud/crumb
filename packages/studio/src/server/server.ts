@@ -1044,8 +1044,8 @@ async function serveCrumbRun(
     if (typeof body.adapter === 'string' && body.adapter.length > 0) adapter = body.adapter;
     // v0.4: video_refs — array of YouTube URLs / sandboxed local paths. The
     // studio toggle "Video research (Gemini)" exposes this; only honored when
-    // gemini-sdk OR gemini-cli-local is installed (the toggle hides
-    // otherwise). Server passes through as `--video-refs <csv>` to crumb run.
+    // gemini-cli-local is installed (the toggle hides otherwise). Server
+    // passes through as `--video-refs <csv>` to crumb run.
     if (Array.isArray(body.video_refs)) {
       videoRefs = body.video_refs
         .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)

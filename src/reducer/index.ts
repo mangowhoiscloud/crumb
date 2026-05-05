@@ -177,10 +177,12 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
         text: `user goal: ${event.body ?? ''}`,
         category: 'goal',
       });
-      // v0.3.1: stash whether the goal carried video_refs so pickAdapter('researcher')
-      // can route. true → gemini-sdk (programmatic video evidence), false →
-      // claude-local / ambient (LLM-driven text research). Replaces the previous
-      // gemini-sdk text-only stub which emitted empty reference_games[] regardless.
+      // PR-DropGeminiSdk: stash whether the goal carried video_refs so
+      // pickAdapter('researcher') can route. true → gemini-local (gemini-cli
+      // native YouTube URL + Gemini 3.1 Pro), false → claude-local / ambient
+      // (LLM-driven text research). v0.3.0 originally routed video via the
+      // gemini-sdk adapter; that adapter was removed and the harness is
+      // silently rebound to gemini-local for any legacy preset reference.
       const goalData = (event.data ?? {}) as {
         video_refs?: unknown;
         genre_profile?: unknown;
@@ -1281,17 +1283,15 @@ function pickAdapter(
     return 'claude-local';
   }
   if (actor === 'researcher') {
-    // v0.3.1: branch on goal.data.video_refs presence (set by goal reducer case).
-    //  - has video → gemini-sdk (programmatic Gemini 3.1 Pro frame sampling, replay
-    //    via cache_key dedup; gemini-cli has p1-unresolved video bugs so SDK is the
-    //    deterministic path).
+    // PR-DropGeminiSdk: video path now routes through gemini-cli (native
+    // YouTube URL ingestion via Gemini 3.1 Pro). The gemini-sdk adapter
+    // was removed; legacy presets that still name harness="gemini-sdk"
+    // get silently rebound to gemini-local via HARNESS_TO_ADAPTER.
+    //  - has video → gemini-local (gemini-cli + Gemini 3.1 Pro)
     //  - no video → claude-local (LLM-driven text research per
-    //    agents/researcher.md step 1+3 fallback: read wiki references, identify
-    //    3-5 reference games, distill design lessons). Replaces v0.3.0's text-only
-    //    stub which emitted empty reference_games[] / design_lessons[] regardless.
-    // Preset binding (e.g. bagelcode-cross-3way → gemini-sdk) overrides this
-    // default via the dispatcher's HARNESS_TO_ADAPTER mapping.
-    return state.goal_has_video_refs ? 'gemini-sdk' : 'claude-local';
+    //    agents/researcher.md step 1+3 fallback: read wiki references,
+    //    identify 3-5 reference games, distill design lessons).
+    return state.goal_has_video_refs ? 'gemini-local' : 'claude-local';
   }
   return 'claude-local';
 }

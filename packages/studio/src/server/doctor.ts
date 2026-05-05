@@ -56,7 +56,7 @@ export interface AdapterStatus {
    *   codex  → 'pro' | 'plus' | 'prolite' | 'free' | 'enterprise' | 'apikey'
    *   gemini-cli → 'advanced' | 'pro' | 'free' | (often unknown — Gemini
    *               doesn't expose plan in its OAuth token)
-   *   gemini-sdk / mock → 'apikey' / 'mock'
+   *   mock → 'mock'
    * Absent when the auth source doesn't expose a plan signal.
    */
   plan?: string;
@@ -92,13 +92,6 @@ const ADAPTERS: Omit<AdapterStatus, 'installed' | 'authenticated' | 'version'>[]
     models: ['gemini-3-1-pro', 'gemini-2-5-pro'],
     install_hint: 'npm i -g @google/gemini-cli',
     auth_hint: 'gemini  (then /auth inside the CLI)',
-  },
-  {
-    id: 'gemini-sdk',
-    display_name: 'Gemini SDK',
-    env_var: 'GEMINI_API_KEY',
-    models: ['gemini-3-1-pro'],
-    install_hint: 'export GEMINI_API_KEY=...  (get one at https://aistudio.google.com/apikey)',
   },
   {
     id: 'mock',

@@ -1079,12 +1079,13 @@ describe('reducer', () => {
     expect(s.progress_ledger.stuck_count).toBe(0);
   });
 
-  // v0.3.0 → v0.3.1 — researcher actor routing.
-  // v0.3.1 split: pickAdapter('researcher') routes by goal.data.video_refs presence
-  // (set in the goal reducer case → state.goal_has_video_refs):
-  //   - has video → 'gemini-sdk' (programmatic SDK, frame sampling)
-  //   - no video  → 'claude-local' (LLM-driven text research, real wiki refs)
-  // Replaces v0.3.0 stub which always returned 'gemini-sdk' even for empty videos.
+  // researcher actor routing — pickAdapter('researcher') routes by
+  // goal.data.video_refs presence (set in the goal reducer case →
+  // state.goal_has_video_refs):
+  //   - has video → 'gemini-local' (gemini-cli + Gemini 3.1 Pro, native
+  //     YouTube URL ingestion). PR-DropGeminiSdk: was 'gemini-sdk'; the
+  //     SDK adapter was retired and gemini-cli is the single Gemini path.
+  //   - no video  → 'claude-local' (LLM-driven text research).
 
   it('v0.3.1: handoff.requested(to=researcher) with no video_refs → spawn(researcher, claude-local)', () => {
     const s0 = initialState('sess-test');
@@ -1106,7 +1107,7 @@ describe('reducer', () => {
     });
   });
 
-  it('v0.3.1: handoff.requested(to=researcher) with video_refs → spawn(researcher, gemini-sdk)', () => {
+  it('handoff.requested(to=researcher) with video_refs → spawn(researcher, gemini-local)', () => {
     let s = initialState('sess-test');
     // Prime state via a goal event that carries video_refs.
     const goal = fixed({
@@ -1126,7 +1127,7 @@ describe('reducer', () => {
     expect(effects[0]).toMatchObject({
       type: 'spawn',
       actor: 'researcher',
-      adapter: 'gemini-sdk',
+      adapter: 'gemini-local',
     });
   });
 

@@ -1,6 +1,6 @@
 /**
  * AdapterRow — sidebar row for one adapter (claude-local / codex-local /
- * gemini-cli-local / gemini-sdk / mock).
+ * gemini-cli-local / mock).
  *
  * Per DESIGN.md §4.4 — display name + version + plan chip + login-expiry
  * chip + install/auth pill. Three-pill cluster on the right, flex-wrap.
