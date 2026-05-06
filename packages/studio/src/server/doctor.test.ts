@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { resolve } from 'node:path';
 
-import { probeAdapters } from './doctor.js';
+import { probeAdapters, STUDIO_ADAPTER_MODELS } from './doctor.js';
 
 describe('probeAdapters', () => {
   it('always reports mock adapter as installed + authenticated', async () => {
@@ -134,5 +135,53 @@ describe('probeAdapters — gemini-sdk video Part adapter', () => {
     expect(sdk!.installed).toBe(true);
     expect(sdk!.authenticated).toBe(true);
     expect(sdk!.plan).toBe('apikey');
+  });
+
+  // PR-StudioDoctorMirror (2026-05-06) — drift guard. Studio's
+  // STUDIO_ADAPTER_MODELS is a hand-curated MIRROR of root MODEL_CATALOG
+  // (Studio's tsconfig rootDir blocks direct cross-workspace imports).
+  // This test loads root MODEL_CATALOG via dynamic import (which bypasses
+  // TypeScript's rootDir constraint at the type level) and verifies that
+  // every Studio-listed model is present in the corresponding root catalog
+  // bucket. Pre-PR Studio had 3 drift cases (`gpt-5-codex` /
+  // `gemini-2-5-pro` / `mock-default` not in MODEL_CATALOG); fixing them
+  // is the work this guard locks in place.
+  describe('STUDIO_ADAPTER_MODELS mirrors root MODEL_CATALOG', () => {
+    // Root MODEL_CATALOG is at repo-relative `src/config/model-config.ts`.
+    // Studio test runs at `packages/studio/...` — relative to the project
+    // root the import path is `../../../../src/config/model-config.js`.
+    // We dynamic-import to dodge tsconfig rootDir.
+    let MODEL_CATALOG: Record<string, readonly string[]>;
+    beforeEach(async () => {
+      const rootPath = resolve(process.cwd(), 'src/config/model-config.ts');
+      // process.cwd() is the repo root when vitest runs from the workspace
+      // root; node loads the .ts file via tsx loader which is already in
+      // play via the npm test script.
+      const mod = (await import(/* @vite-ignore */ rootPath)) as {
+        MODEL_CATALOG: Record<string, readonly string[]>;
+      };
+      MODEL_CATALOG = mod.MODEL_CATALOG;
+    });
+
+    const adapterToProvider: Record<keyof typeof STUDIO_ADAPTER_MODELS, string> = {
+      'claude-local': 'anthropic',
+      'codex-local': 'openai',
+      'gemini-cli-local': 'google',
+      'gemini-sdk': 'google',
+      mock: 'none',
+    };
+
+    for (const [adapterId, models] of Object.entries(STUDIO_ADAPTER_MODELS)) {
+      const provider = adapterToProvider[adapterId as keyof typeof STUDIO_ADAPTER_MODELS];
+      it(`${adapterId} models are subset of MODEL_CATALOG.${provider}`, () => {
+        const catalog = MODEL_CATALOG[provider];
+        expect(catalog).toBeDefined();
+        for (const m of models) {
+          expect(catalog, `studio[${adapterId}]='${m}' not in MODEL_CATALOG.${provider}`).toContain(
+            m,
+          );
+        }
+      });
+    }
   });
 });
