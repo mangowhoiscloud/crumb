@@ -544,4 +544,126 @@ describe('anti-deception validator', () => {
     expect(result.violations).not.toContain('verify_pass_with_ac_failure');
     expect(result.scores.D1?.score).toBe(5);
   });
+
+  // ── Rule 11 (PR-OptB-ResearchPlan, 2026-05-06) — research_plan_violation ──
+
+  const samplePlan = {
+    plan_id: '01H0000000000000000000PLN',
+    named_game: '레바의 모험',
+    named_game_evidence_ref: '01H0000000000000000000VID',
+    web_searches: [
+      { domain: 'namu.wiki', query: '레바의 모험 스테이지', max_hits: 3 },
+      { domain: 'wikipedia.org', query: 'leba mechanic', max_hits: 2 },
+    ],
+    wiki_reads: ['[[bagelcode-mobile-game-tech-2026]]§Phaser-3.80'],
+    stop_when: {
+      reference_games: 3,
+      design_lessons: 3,
+      evidence_refs_per_lesson: '>=1',
+      named_game_weight_in_first_ref: '>=0.7',
+    },
+    budget: { max_total_searches: 7, max_total_reads: 5 },
+  };
+
+  // Helper: bypass Rule 5 by giving D5 a video-evidence citation. Rule 11 is
+  // orthogonal to Rule 5 — both check evidence integrity, but Rule 5 looks at
+  // scores.D5.evidence (verifier's claim) and Rule 11 looks at the
+  // researcher's emitted refs. The fixture sets D5={score:4} which trips
+  // Rule 5 unless we cite a video id; that's expected, just not what we're
+  // testing here.
+  const judgeScoreWithCitedVideo = (overrides: Partial<Message>): Message =>
+    judgeScore({
+      ...overrides,
+      scores: {
+        D1: { score: 5, source: 'verifier-llm' },
+        D2: { score: 5, source: 'qa-check-effect', lookup: 'qa.result.exec_exit_code' },
+        D3: { score: 4, source: 'verifier-llm', semantic: 4 },
+        D4: { score: 5, source: 'reducer-auto', lookup: 'scoreHistory' },
+        D5: {
+          score: 4,
+          source: 'verifier-llm',
+          quality: 4,
+          evidence: ['01H0000000000000000000VID'],
+        },
+        D6: { score: 5, source: 'qa-check-effect' },
+        aggregate: 28,
+        verdict: 'PASS',
+        ...((overrides.scores as Partial<Message['scores']> | undefined) ?? {}),
+      },
+    });
+
+  it('Rule 11: cited refs all in plan allow-list → no violation', () => {
+    const result = checkAntiDeception({
+      judgeScore: judgeScoreWithCitedVideo({}),
+      qaResult: { exec_exit_code: 0 },
+      autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
+      builderProvider: 'openai',
+      researchPlan: samplePlan,
+      researchVideoEvidenceIds: ['01H0000000000000000000VID'],
+      researchEvidenceRefsCited: [
+        '01H0000000000000000000VID', // Stage 1 video event id (allowed)
+        'https://namu.wiki/w/레바의_모험', // namu.wiki domain match (allowed)
+        '[[bagelcode-mobile-game-tech-2026]]§Phaser-3.80', // wiki_reads literal (allowed)
+      ],
+    });
+    expect(result.violations).not.toContain('research_plan_violation');
+    expect(result.scores.D5?.score).toBe(4);
+  });
+
+  it('Rule 11: ref outside allow-list → D5=0 forced + violation + verdict downgrade', () => {
+    const result = checkAntiDeception({
+      judgeScore: judgeScoreWithCitedVideo({}),
+      qaResult: { exec_exit_code: 0 },
+      autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
+      builderProvider: 'openai',
+      researchPlan: samplePlan,
+      researchVideoEvidenceIds: ['01H0000000000000000000VID'],
+      researchEvidenceRefsCited: [
+        '01H0000000000000000000VID', // allowed
+        'https://reddit.com/r/Lebatale', // ★ NOT in allow-list (no plan domain match)
+      ],
+    });
+    expect(result.violations).toContain('research_plan_violation');
+    expect(result.scores.D5?.score).toBe(0);
+    expect(result.scores.verdict).not.toBe('PASS'); // PARTIAL or lower
+  });
+
+  it('Rule 11: skipped when researchPlan undefined (text-only sessions)', () => {
+    const result = checkAntiDeception({
+      judgeScore: judgeScore({}),
+      qaResult: { exec_exit_code: 0 },
+      autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
+      builderProvider: 'openai',
+      researchEvidenceRefsCited: ['https://anywhere.example/page'],
+    });
+    expect(result.violations).not.toContain('research_plan_violation');
+  });
+
+  it('Rule 11: skipped when researchEvidenceRefsCited empty', () => {
+    const result = checkAntiDeception({
+      judgeScore: judgeScore({}),
+      qaResult: { exec_exit_code: 0 },
+      autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
+      builderProvider: 'openai',
+      researchPlan: samplePlan,
+      researchEvidenceRefsCited: [],
+    });
+    expect(result.violations).not.toContain('research_plan_violation');
+  });
+
+  it('Rule 11: domain match is case-insensitive substring on URL host', () => {
+    const result = checkAntiDeception({
+      judgeScore: judgeScoreWithCitedVideo({}),
+      qaResult: { exec_exit_code: 0 },
+      autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
+      builderProvider: 'openai',
+      researchPlan: samplePlan,
+      researchVideoEvidenceIds: ['01H0000000000000000000VID'],
+      researchEvidenceRefsCited: [
+        'HTTPS://NAMU.WIKI/w/page', // uppercase host — should match namu.wiki
+        'https://en.wikipedia.org/wiki/Leba_no_Boheom', // subdomain match
+      ],
+    });
+    expect(result.violations).not.toContain('research_plan_violation');
+  });
 });

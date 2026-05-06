@@ -187,6 +187,15 @@ export const KIND_REGISTRY: Record<Kind, KindInfo> = {
     emitter: 'researcher',
     ref: 'agents/specialists/game-design.md',
   },
+  'step.research_plan': {
+    kind: 'step.research_plan',
+    category: 'step',
+    description:
+      'planner-lead Phase 1.5 (PR-OptB-ResearchPlan, 2026-05-06) — Magentic-One Task Ledger. video-extraction 완료 후 Stage 2 researcher 가 실행할 deterministic web_searches / wiki_reads / stop_when 명세를 한 번 emit. 어떤 ref 도 plan 외부 출처면 anti-deception Rule 11 (research_plan_violation) 발동.',
+    emitter: 'planner-lead (Phase 1.5)',
+    payload: 'data: {named_game, web_searches[], wiki_reads[], stop_when, budget}',
+    ref: 'agents/planner-lead.md §Phase 1.5',
+  },
   'step.design': {
     kind: 'step.design',
     category: 'step',

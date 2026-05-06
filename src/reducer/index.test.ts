@@ -1169,6 +1169,158 @@ describe('reducer', () => {
     expect(spawn && 'video_refs' in spawn).toBe(false);
   });
 
+  // ── PR-OptB-ResearchPlan (2026-05-06) — Magentic-One Task Ledger pattern ──
+
+  it('PR-OptB-ResearchPlan: handoff(from=researcher, to=researcher, stage=video-extraction-complete) → spawn planner-lead Phase 1.5 with phase_hint', () => {
+    let s = initialState('sess-test');
+    // Prime: goal with video_refs + Stage 1 already emitted step.research.video × 1.
+    s = reduce(
+      s,
+      fixed({
+        kind: 'goal',
+        body: 'pitch with video',
+        data: { video_refs: ['https://www.youtube.com/watch?v=abc'] },
+      }),
+    ).state;
+    s = reduce(
+      s,
+      fixed({
+        id: '01H0000000000000000000VID',
+        from: 'researcher',
+        kind: 'step.research.video',
+        body: 'mechanic extracted',
+      }),
+    ).state;
+    // gemini-sdk Stage 1 emits this handoff to signal "video Part construction
+    // done, kick off Stage 2". Pre-PR this fell into the unrouted-note default
+    // and the session wedged. Post-PR the reducer routes to planner Phase 1.5.
+    const handoff = fixed({
+      from: 'researcher',
+      kind: 'handoff.requested',
+      to: 'researcher',
+      data: {
+        stage: 'video-extraction-complete',
+        evidence_count: 1,
+        evidence_refs: ['01H0000000000000000000VID'],
+      },
+    });
+    const { state, effects } = reduce(s, handoff);
+
+    expect(state.progress_ledger.next_speaker).toBe('planner-lead');
+    expect(state.progress_ledger.phase_b_pending_research_plan).toBe(true);
+    const spawn = effects.find((e) => e.type === 'spawn');
+    expect(spawn).toMatchObject({
+      type: 'spawn',
+      actor: 'planner-lead',
+      phase_hint: 'research-plan',
+    });
+  });
+
+  it('PR-OptB-ResearchPlan: step.research_plan from planner-lead → stash on task_ledger + spawn researcher with plan inline-appended to sandwich', () => {
+    let s = initialState('sess-test');
+    // Prime: goal with video_refs + Stage 1 step.research.video + handoff →
+    // simulating the reducer stashed Phase 1.5 state.
+    s = reduce(
+      s,
+      fixed({
+        kind: 'goal',
+        body: 'pitch',
+        data: { video_refs: ['https://www.youtube.com/watch?v=abc'] },
+      }),
+    ).state;
+    s = reduce(
+      s,
+      fixed({
+        id: '01H0000000000000000000VID',
+        from: 'researcher',
+        kind: 'step.research.video',
+        body: 'extracted',
+      }),
+    ).state;
+
+    const planEvent = fixed({
+      id: '01H0000000000000000000PLN',
+      from: 'planner-lead',
+      kind: 'step.research_plan',
+      body: 'plan for 레바의 모험',
+      data: {
+        named_game: '레바의 모험',
+        named_game_evidence_ref: '01H0000000000000000000VID',
+        web_searches: [
+          { domain: 'namu.wiki', query: '레바의 모험 스테이지', max_hits: 3 },
+          { domain: 'youtube.com', query: '레바의 모험 보스', max_hits: 2 },
+        ],
+        wiki_reads: ['[[bagelcode-mobile-game-tech-2026]]§Phaser-3.80'],
+        stop_when: {
+          reference_games: 3,
+          design_lessons: 3,
+          evidence_refs_per_lesson: '>=1',
+          named_game_weight_in_first_ref: '>=0.7',
+        },
+        budget: { max_total_searches: 7, max_total_reads: 5 },
+      },
+    });
+    const { state, effects } = reduce(s, planEvent);
+
+    // task_ledger stashed the plan
+    expect(state.task_ledger.research_plan).toMatchObject({
+      plan_id: '01H0000000000000000000PLN',
+      named_game: '레바의 모험',
+      named_game_evidence_ref: '01H0000000000000000000VID',
+    });
+    expect(state.progress_ledger.phase_b_pending_research_plan).toBe(false);
+
+    // Spawn researcher with the plan inlined in sandwich_appends
+    const spawn = effects.find((e) => e.type === 'spawn');
+    expect(spawn).toMatchObject({
+      type: 'spawn',
+      actor: 'researcher',
+      adapter: FOLLOW_BINDING_ADAPTER, // PR #262 sentinel honored
+    });
+    const planAppend = (
+      spawn as { sandwich_appends?: Array<{ source_id: string; text: string }> }
+    ).sandwich_appends?.find((a) => a.source_id === '01H0000000000000000000PLN');
+    expect(planAppend).toBeDefined();
+    expect(planAppend?.text).toContain('## Locked research plan');
+    expect(planAppend?.text).toContain('namu.wiki');
+    expect(planAppend?.text).toContain('레바의 모험');
+    expect(planAppend?.text).toContain('Anti-deception Rule 6');
+    // video_refs still attached so resolvePromptWithVideoRefs stamps URLs in prompt body
+    expect((spawn as { video_refs?: string[] }).video_refs).toEqual([
+      'https://www.youtube.com/watch?v=abc',
+    ]);
+  });
+
+  it('PR-OptB-ResearchPlan: step.research case captures evidence_refs flat union into state.last_research_evidence_refs_cited', () => {
+    const s0 = initialState('sess-test');
+    const research = fixed({
+      from: 'researcher',
+      kind: 'step.research',
+      body: 'synthesis',
+      data: {
+        reference_games: [
+          {
+            name: '레바의 모험',
+            evidence_refs: ['01H0000000000000000000VID', 'https://namu.wiki/w/레바의_모험'],
+          },
+          { name: 'Hollow Knight', evidence_refs: ['https://youtube.com/watch?v=abc'] },
+        ],
+        design_lessons: [
+          { lesson: 'combo window', evidence_refs: ['01H0000000000000000000VID'] },
+          { lesson: 'palette', evidence_refs: ['https://wikipedia.org/wiki/16-bit'] },
+        ],
+      },
+    });
+    const { state } = reduce(s0, research);
+    expect(state.last_research_evidence_refs_cited).toEqual([
+      '01H0000000000000000000VID',
+      'https://namu.wiki/w/레바의_모험',
+      'https://youtube.com/watch?v=abc',
+      '01H0000000000000000000VID',
+      'https://wikipedia.org/wiki/16-bit',
+    ]);
+  });
+
   it('PR-ResearcherStage2Binding: Stage 2 (video_refs present + evidence already captured) → @ambient sentinel so dispatcher follows binding instead of forcing claude-local', () => {
     let s = initialState('sess-test');
     // Goal with video_refs — Stage 1 candidate.

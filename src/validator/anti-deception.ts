@@ -131,6 +131,26 @@ export interface AntiDeceptionInput {
    * `applicable_constraint` matches. Empty string → rule skipped.
    */
   bundleSourceConcat?: string;
+  /**
+   * PR-OptB-ResearchPlan (2026-05-06, Rule 11 — research_plan_violation) —
+   * Magentic-One Task Ledger pattern. When the planner-lead Phase 1.5
+   * emitted `kind=step.research_plan` (only on video-extraction sessions)
+   * the researcher Stage 2 is allowed to cite ONLY plan-allowed sources
+   * (web_searches[].domain matches / wiki_reads[] entries / Stage 1
+   * step.research.video event ids) in its step.research evidence_refs.
+   * Citations outside this allow-list = the researcher invented sources
+   * → D5=0 + verdict downgrade. Skipped when researchPlan is undefined
+   * (text-only sessions or pre-Phase-1.5 sessions).
+   */
+  researchPlan?: import('../state/types.js').ResearchPlan | null;
+  /**
+   * PR-OptB-ResearchPlan — flat list of evidence_refs the live researcher's
+   * step.research event cited (across reference_games[].evidence_refs and
+   * design_lessons[].evidence_refs). Validator checks each entry is in the
+   * plan's allow-list. Live reducer captures from the latest step.research;
+   * summary.ts re-derives from the transcript at replay time.
+   */
+  researchEvidenceRefsCited?: string[];
 }
 
 export interface AntiDeceptionOutput {
@@ -421,6 +441,72 @@ export function checkAntiDeception(input: AntiDeceptionInput): AntiDeceptionOutp
   // 'PARTIAL'` was removed in v0.3.1 — Rule 4's numerical D1/D5 discount above
   // already lowered the aggregate; the standard threshold check (line above)
   // now demotes to PARTIAL or FAIL naturally when warranted.
+
+  // ── Rule 11 (PR-OptB-ResearchPlan) — research_plan_violation ────────────────
+  // Magentic-One Task Ledger pattern. When the planner-lead Phase 1.5 emitted
+  // a step.research_plan event for a video-extraction session, the
+  // researcher Stage 2's step.research event is allow-listed: every
+  // evidence_ref MUST resolve to (a) a plan web_searches[].domain match,
+  // (b) a plan wiki_reads[] entry literal match, or (c) a Stage 1
+  // step.research.video event id. Refs outside the allow-list = the
+  // researcher invented sources → D5=0 forced + verdict downgrade.
+  //
+  // Frontier grounding:
+  //   - Magentic-One (arXiv 2411.04468 §3.1) — Task Ledger immutable plan
+  //     enforcement keeps WebSurfer/FileSurfer specialists from drifting.
+  //   - TradingAgents §4.1-4.2 structured comm protocol — agent outputs
+  //     constrained to schema, not free-form.
+  //   - LangGraph state machine — node executes against the explicit plan
+  //     state, never modifies upstream nodes.
+  //   - Crumb's existing anti-deception Rule 5 (researcher_video_evidence_
+  //     missing) is the symmetric guard for the verifier; Rule 11 is the
+  //     guard for the researcher itself.
+  //
+  // Skipped when researchPlan is undefined (text-only path / pre-Phase-1.5
+  // session) — backwards-compatible with existing video-disabled flows.
+  const plan = input.researchPlan;
+  const cited = input.researchEvidenceRefsCited ?? [];
+  if (plan && cited.length > 0) {
+    const allowedDomains = new Set(plan.web_searches.map((s) => s.domain.toLowerCase()));
+    const allowedWikiPages = new Set(plan.wiki_reads.map((p) => p.toLowerCase()));
+    const allowedVideoIds = new Set(input.researchVideoEvidenceIds ?? []);
+    const offending: string[] = [];
+    for (const ref of cited) {
+      if (typeof ref !== 'string' || ref.length === 0) continue;
+      const lower = ref.toLowerCase();
+      // Match (c) Stage 1 video event id (ULID 26-char) — exact-string check.
+      if (allowedVideoIds.has(ref)) continue;
+      // Match (b) wiki page literal (allow substring/prefix tolerance for
+      // anchor variants e.g. `[[page]]§sec` vs `[[page]]`).
+      let matchedWiki = false;
+      for (const w of allowedWikiPages) {
+        if (w.length > 0 && (lower === w || lower.startsWith(w) || w.startsWith(lower))) {
+          matchedWiki = true;
+          break;
+        }
+      }
+      if (matchedWiki) continue;
+      // Match (a) web_searches[].domain — researcher's evidence_ref is
+      // typically a URL; we require the URL host to contain one of the
+      // allow-listed domains. Defensive: fall back to substring match for
+      // namu.wiki / fandom.com short-form refs that omit the protocol.
+      let matchedDomain = false;
+      for (const d of allowedDomains) {
+        if (d.length > 0 && lower.includes(d)) {
+          matchedDomain = true;
+          break;
+        }
+      }
+      if (!matchedDomain) offending.push(ref);
+    }
+    if (offending.length > 0) {
+      violations.push('research_plan_violation');
+      if (scores.D5 && scores.D5.score > 0) {
+        scores.D5 = forceScore(scores.D5, 0, scores.D5.source);
+      }
+      if (scores.verdict === 'PASS') scores.verdict = 'PARTIAL';
+    }
+  }
 
   // ── Rule 6 — composite_gaming_d1_d5_below_minimum ───────────────────────────
   // G-D from [[bagelcode-scoring-ratchet-frontier-2026-05-02]] §7 P1.

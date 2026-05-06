@@ -42,7 +42,7 @@
     },
     "kind": {
       "type": "string",
-      "description": "v0.3.0: 35 kinds (4 system + 10 workflow + 2 dialogue + 6 step + 5 user + 2 handoff + 5 meta + 1 version). +qa.result (deterministic ground truth event emitted by dispatcher, no LLM). +version.released (v0.3.0 milestone). +step.research.video (per-clip video-evidence event emitted by researcher actor via gemini-sdk). Pruned in PR-Prune-1: session.forked / verify.request / question / answer / debate / version.refinement / ack / handoff.accepted / hook (kind) — never emitted in production sessions, no architectural read references.",
+      "description": "v0.5: 36 kinds (4 system + 10 workflow + 2 dialogue + 7 step + 5 user + 2 handoff + 5 meta + 1 version). +step.research_plan (PR-OptB-ResearchPlan 2026-05-06): planner-lead Phase 1.5 emits this once after Stage 1 video-extraction completes. Pre-commits the deterministic web_searches/wiki_reads/stop_when set the researcher Stage 2 must execute — Magentic-One Task Ledger pattern, cuts free-form LLM research expansion, anti-deception Rule 6 enforces evidence_refs ⊆ plan sources. v0.3.0: +qa.result (deterministic ground truth event emitted by dispatcher, no LLM) / +version.released / +step.research.video. Pruned in PR-Prune-1: session.forked / verify.request / question / answer / debate / version.refinement / ack / handoff.accepted / hook (kind).",
       "enum": [
         "session.start",
         "session.end",
@@ -64,6 +64,7 @@
         "step.concept",
         "step.research",
         "step.research.video",
+        "step.research_plan",
         "step.design",
         "step.judge",
         "user.intervene",

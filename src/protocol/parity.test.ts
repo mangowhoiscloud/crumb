@@ -71,6 +71,7 @@ const TS_KINDS = [
   'step.concept',
   'step.research',
   'step.research.video',
+  'step.research_plan',
   'step.design',
   'step.judge',
   'user.intervene',
