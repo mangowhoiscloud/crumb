@@ -138,6 +138,38 @@ export interface SpawnRequest {
    */
   plannerInputPath?: string;
   /**
+   * PR-BuilderInputBundle (2026-05-07) — Optional path to a pre-built
+   * minimal-context build-input bundle for the builder actor. Set by
+   * the dispatcher when spawning the builder (initial build OR rollback
+   * respawn). Forwarded as `CRUMB_BUILD_INPUT_PATH`. The builder
+   * sandwich reads the bundle (~5-10KB) instead of the full
+   * transcript.jsonl (~150KB+ for late-session rollback respawns),
+   * cutting the per-spawn "Read $CRUMB_TRANSCRIPT_PATH" warmup from
+   * 10-30s to <1s.
+   *
+   * Whitelist (events the builder may see):
+   *   - latest goal
+   *   - latest spec (or spec.update if newer)
+   *   - latest step.design (planner Phase B output — palette, motion,
+   *     HUD, persistence layer)
+   *   - latest step.research (research synthesis lessons)
+   *   - latest qa.result (rollback feedback — failure reason)
+   *   - latest verify.result (rollback feedback — verifier verdict)
+   *   - latest step.judge (Critic challenges from the most recent
+   *     CourtEval round — substantive code-improvement signal)
+   *   - all user.intervene (operator steers)
+   *
+   * Blocklist (events the builder doesn't need):
+   *   - prior build / artifact.created (visible via filesystem + tool.call)
+   *   - step.research.video (raw frames — synthesis is the actionable
+   *     output, planner already filtered)
+   *   - dispatcher meta / agent.thought_summary / audit / handoff.*
+   *
+   * Mirrors `judgeInputPath` (verifier) + `plannerInputPath` (planner B)
+   * isolation pattern.
+   */
+  builderInputPath?: string;
+  /**
    * v0.5 PR-Inbox-Console — Tier 3 pairing. List of `user.intervene/pause/
    * resume/approve/veto` event ids drained from `progress_ledger.
    * pending_intervene_ids` at this spawn-start. Dispatcher forwards them as

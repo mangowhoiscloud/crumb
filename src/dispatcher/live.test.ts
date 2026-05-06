@@ -20,6 +20,7 @@ import { existsSync } from 'node:fs';
 import { resolve, basename } from 'node:path';
 
 import {
+  buildBuilderInputBundle,
   buildPlannerInputBundle,
   buildVerifierInputBundle,
   dispatch,
@@ -1499,5 +1500,116 @@ describe('buildPlannerInputBundle — PR-LeakAudit P3 plan-input bundle', () => 
     );
     const bundle = await readBundle(await buildPlannerInputBundle(transcriptPath, sessionDir));
     expect(bundle.map((e) => e.kind)).toEqual(['goal', 'step.research']);
+  });
+});
+
+describe('buildBuilderInputBundle — PR-BuilderInputBundle builder-input bundle', () => {
+  async function makeBundleEnv(): Promise<{ transcriptPath: string; sessionDir: string }> {
+    const dir = await mkdtemp(resolve(tmpdir(), 'crumb-build-input-'));
+    const sessionDir = resolve(dir, 'sess');
+    await mkdir(sessionDir, { recursive: true });
+    const transcriptPath = resolve(sessionDir, 'transcript.jsonl');
+    return { transcriptPath, sessionDir };
+  }
+
+  async function readBundle(path: string): Promise<{ kind?: string; id?: string }[]> {
+    const raw = await readFile(path, 'utf-8');
+    return raw
+      .split('\n')
+      .filter((l) => l.trim().length > 0)
+      .map((l) => JSON.parse(l) as { kind?: string; id?: string });
+  }
+
+  it('empty transcript → empty bundle', async () => {
+    const { transcriptPath, sessionDir } = await makeBundleEnv();
+    await writeFile(transcriptPath, '');
+    const bundle = await readBundle(await buildBuilderInputBundle(transcriptPath, sessionDir));
+    expect(bundle).toHaveLength(0);
+  });
+
+  it('initial build (goal + spec + step.design + step.research only) → those 4 in declared order', async () => {
+    const { transcriptPath, sessionDir } = await makeBundleEnv();
+    await writeFile(
+      transcriptPath,
+      [
+        '{"id":"01H0000000000000000000000A","kind":"goal","body":"hearthstone clone"}',
+        '{"id":"01H0000000000000000000000B","kind":"step.design","body":"two-board portrait"}',
+        '{"id":"01H0000000000000000000000C","kind":"step.research","body":"3 lessons"}',
+        '{"id":"01H0000000000000000000000D","kind":"spec","body":"sealed seed"}',
+      ].join('\n') + '\n',
+    );
+    const bundle = await readBundle(await buildBuilderInputBundle(transcriptPath, sessionDir));
+    expect(bundle.map((e) => e.kind)).toEqual(['goal', 'spec', 'step.design', 'step.research']);
+  });
+
+  it('rollback respawn (qa.result + verify.result + step.judge present) → all 7 + user.intervene appended', async () => {
+    const { transcriptPath, sessionDir } = await makeBundleEnv();
+    await writeFile(
+      transcriptPath,
+      [
+        '{"id":"01H0000000000000000000000A","kind":"goal","body":"g"}',
+        '{"id":"01H0000000000000000000000B","kind":"spec","body":"s"}',
+        '{"id":"01H0000000000000000000000C","kind":"step.design","body":"d"}',
+        '{"id":"01H0000000000000000000000D","kind":"step.research","body":"r"}',
+        '{"id":"01H0000000000000000000000E","kind":"build","body":"b1"}',
+        '{"id":"01H0000000000000000000000F","kind":"qa.result","body":"FAIL"}',
+        '{"id":"01H0000000000000000000000G","kind":"step.judge","body":"Re-grader"}',
+        '{"id":"01H0000000000000000000000H","kind":"verify.result","body":"FAIL"}',
+        '{"id":"01H0000000000000000000000I","kind":"user.intervene","body":"focus on boot path"}',
+      ].join('\n') + '\n',
+    );
+    const bundle = await readBundle(await buildBuilderInputBundle(transcriptPath, sessionDir));
+    expect(bundle.map((e) => e.kind)).toEqual([
+      'goal',
+      'spec',
+      'step.design',
+      'step.research',
+      'qa.result',
+      'verify.result',
+      'step.judge',
+      'user.intervene',
+    ]);
+  });
+
+  it('blocklist: build / artifact.created / step.research.video / agent.thought_summary / handoff.* / dispatch.spawn note are dropped', async () => {
+    const { transcriptPath, sessionDir } = await makeBundleEnv();
+    await writeFile(
+      transcriptPath,
+      [
+        '{"id":"01H0000000000000000000000A","kind":"goal","body":"g"}',
+        '{"id":"01H0000000000000000000000B","kind":"spec","body":"s"}',
+        '{"id":"01H0000000000000000000000C","kind":"build","body":"b"}',
+        '{"id":"01H0000000000000000000000D","kind":"artifact.created","body":"a"}',
+        '{"id":"01H0000000000000000000000E","kind":"step.research.video","body":"v"}',
+        '{"id":"01H0000000000000000000000F","kind":"agent.thought_summary","body":"private"}',
+        '{"id":"01H0000000000000000000000G","kind":"handoff.requested","body":"h"}',
+        '{"id":"01H0000000000000000000000H","kind":"note","body":"dispatch.spawn"}',
+      ].join('\n') + '\n',
+    );
+    const bundle = await readBundle(await buildBuilderInputBundle(transcriptPath, sessionDir));
+    expect(bundle.map((e) => e.kind)).toEqual(['goal', 'spec']);
+  });
+
+  it('spec.update supersedes spec slot (latest wins)', async () => {
+    const { transcriptPath, sessionDir } = await makeBundleEnv();
+    await writeFile(
+      transcriptPath,
+      [
+        '{"id":"01H0000000000000000000000A","kind":"goal","body":"g"}',
+        '{"id":"01H0000000000000000000000B","kind":"spec","body":"v1"}',
+        '{"id":"01H0000000000000000000000C","kind":"spec.update","body":"v2"}',
+      ].join('\n') + '\n',
+    );
+    const bundle = await readBundle(await buildBuilderInputBundle(transcriptPath, sessionDir));
+    const specEntry = bundle.find((e) => e.id === '01H0000000000000000000000C');
+    expect(specEntry).toBeDefined();
+    expect(specEntry?.kind).toBe('spec.update');
+  });
+
+  it('writes build-input.jsonl under <sessionDir>/agent-workspace/builder/', async () => {
+    const { transcriptPath, sessionDir } = await makeBundleEnv();
+    await writeFile(transcriptPath, '{"kind":"goal","body":"g"}\n');
+    const path = await buildBuilderInputBundle(transcriptPath, sessionDir);
+    expect(path).toContain('/agent-workspace/builder/build-input.jsonl');
   });
 });

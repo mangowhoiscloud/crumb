@@ -688,6 +688,18 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
         effect.actor === 'planner-lead' && (await plannerNeedsBundle(deps.transcriptPath))
           ? await buildPlannerInputBundle(deps.transcriptPath, deps.sessionDir)
           : undefined;
+      // PR-BuilderInputBundle (2026-05-07) — builder hard input isolation.
+      // Pre-PR every builder spawn ran `Read $CRUMB_TRANSCRIPT_PATH` against
+      // the full transcript (~150KB+ in late-session rollback respawns) →
+      // 10-30s warmup before the first artifact write. Now: project the
+      // transcript to the minimum context the builder needs (goal / spec /
+      // step.design / step.research / qa.result / verify.result / step.judge
+      // for rollback feedback), write to ~5-10KB bundle, builder reads
+      // that instead. Same isolation pattern as verifier + planner-lead.
+      const builderInputPath =
+        effect.actor === 'builder'
+          ? await buildBuilderInputBundle(deps.transcriptPath, deps.sessionDir)
+          : undefined;
 
       // v0.4.3 — open the spawn log file *before* the spawn so the studio's
       // Logs tab can live-tail stdout/stderr while the spawn runs. The
@@ -890,6 +902,7 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
           ...(builderProvider ? { builderProvider } : {}),
           ...(judgeInputPath ? { judgeInputPath } : {}),
           ...(plannerInputPath ? { plannerInputPath } : {}),
+          ...(builderInputPath ? { builderInputPath } : {}),
         });
       } catch (err) {
         // Synthesize a SpawnResult so post-spawn code (error event + agent.stop)
@@ -1491,6 +1504,97 @@ async function plannerNeedsBundle(transcriptPath: string): Promise<boolean> {
     if (line.includes('"kind":"step.research"')) return true;
   }
   return false;
+}
+
+/**
+ * PR-BuilderInputBundle (2026-05-07) — builder hard input isolation.
+ *
+ * Pre-PR every builder spawn ran `Read $CRUMB_TRANSCRIPT_PATH` against the
+ * full transcript (~150KB+ in late-session rollback respawns). Measured
+ * 10-30s warmup before the first artifact write — the bulk of the
+ * "handoff term" the user observed in session 01KQYX8VPWXX7G5CZ2SYTFGJVK.
+ *
+ * Whitelist (events the builder needs):
+ *   - latest goal
+ *   - latest spec (or spec.update if newer)
+ *   - latest step.design (planner Phase B output — palette, motion, HUD)
+ *   - latest step.research (research synthesis, named-game lock-in)
+ *   - latest qa.result (rollback feedback — what failed)
+ *   - latest verify.result (rollback feedback — what verifier said)
+ *   - latest step.judge (Critic challenges from the most recent CourtEval
+ *     round — substantive code-improvement signal)
+ *   - all user.intervene (operator steers between rounds)
+ *
+ * Blocklist (intentionally omitted):
+ *   - prior build / artifact.created (filesystem already has these)
+ *   - step.research.video (raw frames; planner's step.research has
+ *     filtered them already)
+ *   - dispatcher meta / agent.thought_summary / audit / handoff.*
+ *   - prior judge.score (anchor bias — Critic's targeted challenge is
+ *     more actionable for a builder rewrite than the round score)
+ *
+ * Mirrors `buildVerifierInputBundle` + `buildPlannerInputBundle` shape.
+ * Replay-deterministic: pure projection of the transcript.
+ */
+const BUILDER_INPUT_LATEST_KINDS = new Set([
+  'goal',
+  'spec',
+  'spec.update',
+  'step.design',
+  'step.research',
+  'qa.result',
+  'verify.result',
+  'step.judge',
+]);
+const BUILDER_INPUT_ALL_KINDS = new Set(['user.intervene']);
+
+export async function buildBuilderInputBundle(
+  transcriptPath: string,
+  sessionDir: string,
+): Promise<string> {
+  const outDir = resolve(sessionDir, 'agent-workspace', 'builder');
+  await mkdir(outDir, { recursive: true });
+  const outPath = resolve(outDir, 'build-input.jsonl');
+  if (!existsSync(transcriptPath)) {
+    await writeFile(outPath, '', 'utf-8');
+    return outPath;
+  }
+  const raw = await readFile(transcriptPath, 'utf-8');
+  const lines = raw.split('\n').filter((l) => l.trim().length > 0);
+  const latestByKind = new Map<string, string>();
+  const allMatching: string[] = [];
+  for (const line of lines) {
+    let evt: { kind?: string } | null = null;
+    try {
+      evt = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!evt || typeof evt.kind !== 'string') continue;
+    if (BUILDER_INPUT_LATEST_KINDS.has(evt.kind)) {
+      // spec.update supersedes spec — store under the same logical slot.
+      const slot = evt.kind === 'spec.update' ? 'spec' : evt.kind;
+      latestByKind.set(slot, line);
+    } else if (BUILDER_INPUT_ALL_KINDS.has(evt.kind)) {
+      allMatching.push(line);
+    }
+  }
+  const ordered: string[] = [];
+  for (const slot of [
+    'goal',
+    'spec',
+    'step.design',
+    'step.research',
+    'qa.result',
+    'verify.result',
+    'step.judge',
+  ]) {
+    const line = latestByKind.get(slot);
+    if (line) ordered.push(line);
+  }
+  ordered.push(...allMatching);
+  await writeFile(outPath, ordered.join('\n') + (ordered.length > 0 ? '\n' : ''), 'utf-8');
+  return outPath;
 }
 
 const LENGTH_CONTEXT_ARTIFACTS = ['spec.md', 'DESIGN.md', 'tuning.json', 'game.html'] as const;

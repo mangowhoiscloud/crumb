@@ -103,6 +103,12 @@ export function buildAdapterEnv(req: SpawnRequest): NodeJS.ProcessEnv {
     // planner-lead resume path. Sandwich reads this instead of re-reading
     // the full transcript. Set only on phase-B planner-lead spawns.
     ...(req.plannerInputPath ? { CRUMB_PLAN_INPUT_PATH: req.plannerInputPath } : {}),
+    // PR-BuilderInputBundle (2026-05-07) — minimal-context bundle for
+    // the builder actor. Same pattern as CRUMB_JUDGE_INPUT_PATH /
+    // CRUMB_PLAN_INPUT_PATH; sandwich reads the bundle instead of the
+    // full transcript. Skipped on legacy spawns (path unset) — sandwich
+    // falls back to "read transcript.jsonl" for backwards compat.
+    ...(req.builderInputPath ? { CRUMB_BUILD_INPUT_PATH: req.builderInputPath } : {}),
     // v0.5 PR-Inbox-Console — Tier 3 pairing. csv of user.* event ids drained
     // at spawn-start; `crumb event`'s stampEnvMetadata stamps them onto every
     // emission so the studio inbox panel groups actor responses under the
