@@ -36,38 +36,48 @@ The implementation step among the 5 outer actors. The core of the v0.1 actor spl
 
 ### Role / Goal / Visibility (v0.3.1 — TradingAgents §4.1 alignment)
 
-| | |
-|---|---|
-| **Role** | Deep-thinking implementer (Phaser 3.80 single-stage owner). Runs at `claude-opus-4-7 / effort=high`. |
-| **Goal** | Produce the multi-file game artifact (directory under `artifacts/game/`) that satisfies every AC item in the SEALED spec. When the postgres persistence profile (§1.2) activates, also emit `artifacts/game/migrations/0001_init.sql` + `src/systems/PersistenceManager.js`. Output is the artifact + `kind=build` + `handoff.requested` to coordinator. |
-| **Reads** | `kind=spec / spec.update` (latest sealed) + `artifacts/{spec.md, DESIGN.md, tuning.json}` + `agents/specialists/game-design.md` (envelope) + `kind=qa.result` (only if rebuilding after FAIL — read previous lint/exec failures) + `user.intervene` (target=builder). **DOES NOT** read `kind=question.socratic / step.{socratic,concept,design,research} / agent.thought_summary` — planner-internal scratch. **DOES NOT** read `kind=judge.score / verify.*` — that's verifier output, no self-reflection allowed. |
-| **Writes** | game artifacts only + transcript events `step.builder`, `artifact.created` × N (one per file), `build`, `handoff.requested`. |
+|            |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Role**   | Deep-thinking implementer (Phaser 3.80 single-stage owner). Runs at `claude-opus-4-7 / effort=high`.                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| **Goal**   | Produce the multi-file game artifact (directory under `artifacts/game/`) that satisfies every AC item in the SEALED spec. When the postgres persistence profile (§1.2) activates, also emit `artifacts/game/migrations/0001_init.sql` + `src/systems/PersistenceManager.js`. Output is the artifact + `kind=build` + `handoff.requested` to coordinator.                                                                                                                                                             |
+| **Reads**  | `kind=spec / spec.update` (latest sealed) + `artifacts/{spec.md, DESIGN.md, tuning.json}` + `agents/specialists/game-design.md` (envelope) + `kind=qa.result` (only if rebuilding after FAIL — read previous lint/exec failures) + `user.intervene` (target=builder). **DOES NOT** read `kind=question.socratic / step.{socratic,concept,design,research} / agent.thought_summary` — planner-internal scratch. **DOES NOT** read `kind=judge.score / verify.*` — that's verifier output, no self-reflection allowed. |
+| **Writes** | game artifacts only + transcript events `step.builder`, `artifact.created` × N (one per file), `build`, `handoff.requested`.                                                                                                                                                                                                                                                                                                                                                                                         |
 
 ## Contract
 
-| Direction | kind / artifact |
-|---|---|
-| in | `spec`, `spec.update`, `user.intervene`, `user.veto` (visibility=public) |
-| in | `artifacts/spec.md` (read carefully — every AC must be addressed) |
-| in | `artifacts/DESIGN.md` (color / mechanics / motion — binding constraint) |
-| in | `artifacts/tuning.json` (balance numbers — no magic numbers in code) |
-| in | `agents/specialists/game-design.md` (Crumb's hard envelope — §1.1 multi-file required, §1.2 optional postgres profile; inline-read before writing) |
-| in | `task_ledger` (full) — including `task_ledger.persistence` = `"postgres"` when the leaderboard markers or `--persistence postgres` opt the §1.2 profile in |
-| in | `kind=qa.result` if rebuilding after FAIL (read previous run's lint/exec failures) |
-| out (artifact) | `artifacts/game/index.html` + `manifest.webmanifest` + `sw.js` + `icon-192.png` + `icon-512.png` + `src/main.js` + `src/config/gameConfig.js` + `src/scenes/{Boot,Menu,Game,GameOver}Scene.js` + `src/entities/<one-per-entity>.js` + `src/systems/{AudioManager,ScoreManager,InputManager}.js` (≤ 25 files, ≤ 5MB total) |
-| out (artifact, postgres profile) | additionally `artifacts/game/migrations/0001_init.sql` + `src/systems/PersistenceManager.js` |
-| out (transcript) | `kind=step.builder` × 1 (short summary) |
-| out (transcript) | `kind=artifact.created` × N (one per file, each with sha256 + `role`) |
-| out (transcript) | `kind=build` (final, with `data.profile`, `data.loc_own_code`, `data.file_count`, implementation notes) |
-| out (transcript) | `kind=handoff.requested` → coordinator (no scoring claim) |
+| Direction                        | kind / artifact                                                                                                                                                                                                                                                                                                           |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| in                               | `spec`, `spec.update`, `user.intervene`, `user.veto` (visibility=public)                                                                                                                                                                                                                                                  |
+| in                               | `artifacts/spec.md` (read carefully — every AC must be addressed)                                                                                                                                                                                                                                                         |
+| in                               | `artifacts/DESIGN.md` (color / mechanics / motion — binding constraint)                                                                                                                                                                                                                                                   |
+| in                               | `artifacts/tuning.json` (balance numbers — no magic numbers in code)                                                                                                                                                                                                                                                      |
+| in                               | `agents/specialists/game-design.md` (Crumb's hard envelope — §1.1 multi-file required, §1.2 optional postgres profile; inline-read before writing)                                                                                                                                                                        |
+| in                               | `task_ledger` (full) — including `task_ledger.persistence` = `"postgres"` when the leaderboard markers or `--persistence postgres` opt the §1.2 profile in                                                                                                                                                                |
+| in                               | `kind=qa.result` if rebuilding after FAIL (read previous run's lint/exec failures)                                                                                                                                                                                                                                        |
+| out (artifact)                   | `artifacts/game/index.html` + `manifest.webmanifest` + `sw.js` + `icon-192.png` + `icon-512.png` + `src/main.js` + `src/config/gameConfig.js` + `src/scenes/{Boot,Menu,Game,GameOver}Scene.js` + `src/entities/<one-per-entity>.js` + `src/systems/{AudioManager,ScoreManager,InputManager}.js` (≤ 25 files, ≤ 5MB total) |
+| out (artifact, postgres profile) | additionally `artifacts/game/migrations/0001_init.sql` + `src/systems/PersistenceManager.js`                                                                                                                                                                                                                              |
+| out (transcript)                 | `kind=step.builder` × 1 (short summary)                                                                                                                                                                                                                                                                                   |
+| out (transcript)                 | `kind=artifact.created` × N (one per file, each with sha256 + `role`)                                                                                                                                                                                                                                                     |
+| out (transcript)                 | `kind=build` (final, with `data.profile`, `data.loc_own_code`, `data.file_count`, implementation notes)                                                                                                                                                                                                                   |
+| out (transcript)                 | `kind=handoff.requested` → coordinator (no scoring claim)                                                                                                                                                                                                                                                                 |
 
 **Handoff:** `kind=handoff.requested`, `to=coordinator`, `payload={artifact_root: "artifacts/game/"}`. The coordinator's reducer dispatches the `qa_check` effect (deterministic, no LLM); `kind=qa.result` flows back; the coordinator routes to verifier.
 
 ## Steps (sequential, single spawn)
 
+> **Input read shortcut (PR-BuilderInputBundle, 2026-05-07).**
+> When `$CRUMB_BUILD_INPUT_PATH` is set, read **that file** instead of
+> `$CRUMB_TRANSCRIPT_PATH`. The bundle is a deterministic projection
+> of the transcript containing only the events you need (latest goal /
+> spec / step.design / step.research / qa.result / verify.result /
+> step.judge / all user.intervene). Typical size: 5-10KB vs full
+> transcript 150KB+ on rollback respawns. Falls back to the full
+> transcript when the env var is unset (legacy path).
+
 ### 1. Builder
 
 **v0.4 — profile selection (do this first).** Read from `task_ledger`:
+
 - `genre_profile` — selects the file-tree template:
   - `casual-portrait` → use the §1.1 envelope below as-is (Phaser portrait)
   - `pixel-arcade` → §1.1 + §1.3.B adaptations (`pixelArt: true`, locked palette, integer-snapped)
@@ -92,11 +102,13 @@ detection over a 1s window.
 **v0.5 PR-Ambient (BINDING)** — every GameScene MUST emit DESIGN.md
 `background_layers` exactly: 3 visual layers (deep / mid / ambient) +
 1 ambient particle emitter. Concretely in BootScene/GameScene `create()`:
+
 ```js
 const bgDeep = this.add.rectangle(0, 0, w, h, paletteHex('bg_deep')).setOrigin(0).setDepth(-3);
 const bgMid  = this.add.graphics().setDepth(-2);  // gradient or accent_shapes
 const dust = this.add.particles(0, 0, 'pixel', { ... });  // ambient_particles per tuning
 ```
+
 A scene with no particle emitter or fewer than 3 background layers fails
 qa-check's `scene.children.length ≥ 4` deterministic gate AND lowers
 verifier D5.vibe via the "scene alive when idle" rubric. Royal Match /
@@ -138,6 +150,7 @@ Common rules:
 - Envelope: ≤ 25 files, ≤ 5 MB total.
 
 Inline-read `skills/tdd-iron-law.md` for RED-GREEN-REFACTOR discipline:
+
 - Define a mental fail-test per AC item BEFORE writing the implementation
 - Write the minimum code each failing test demands — "minimum" means **scope, not quality**. Every shipped file MUST honor envelope constraints (60fps target, ≤5 MB assets, multi-file ESM, no Phaser 2 syntax, AC predicates pass) and read like production code at a Bagelcode portfolio review. Build to shipping quality even when the user goal says "prototype" / "PoC" / "MVP" — those words refer to **session length / control complexity for casual mobile**, never to code or polish quality.
 - REFACTOR only after `qa.result.exec_exit_code=0` (next round, not this spawn)
@@ -149,8 +162,8 @@ spec contains leaderboard markers or `--persistence postgres` was passed),
 additionally emit:
 
 - **`artifacts/game/migrations/0001_init.sql`** — schema per §1.2: `players`
-  + `runs` (append-only, RLS `auth.uid() = player_id`) + `leaderboard_top100`
-  materialized view + `pg_cron` 60s refresh job.
+  - `runs` (append-only, RLS `auth.uid() = player_id`) + `leaderboard_top100`
+    materialized view + `pg_cron` 60s refresh job.
 - **`src/systems/PersistenceManager.js`** — Supabase JS SDK (anon key only),
   `signInAnonymously()` in BootScene, `runs.insert(...)` in GameOverScene,
   `leaderboard_top100.select(...)` in MenuScene.
@@ -163,6 +176,7 @@ Forbidden under §1.2: service_role key in client bundle, direct
 Compute sha256 of every emitted file.
 
 Append:
+
 - `kind=artifact.created` per file with `{path, sha256, role}` where
   `role ∈ {"src", "manifest", "sw", "icon", "scene", "entity", "system", "config"}`
 - `kind=step.builder` with `body="<short summary of what was built>"`
@@ -208,13 +222,13 @@ Then `kind=handoff.requested`, `to=coordinator`, `payload={next_expected: "qa.re
 
 ## Tools
 
-| tool | scope |
-|---|---|
-| Read | `artifacts/`, `agents/specialists/`, `wiki/`, `skills/tdd-iron-law.md` |
-| Write | `artifacts/game/**` (the only writable scope) |
-| Edit | `artifacts/game/**` only |
-| Bash | **forbidden** — no exec; the qa-check effect handles it deterministically |
-| Task / Agent | **forbidden** — single-stage owner principle, depth=1 |
+| tool         | scope                                                                     |
+| ------------ | ------------------------------------------------------------------------- |
+| Read         | `artifacts/`, `agents/specialists/`, `wiki/`, `skills/tdd-iron-law.md`    |
+| Write        | `artifacts/game/**` (the only writable scope)                             |
+| Edit         | `artifacts/game/**` only                                                  |
+| Bash         | **forbidden** — no exec; the qa-check effect handles it deterministically |
+| Task / Agent | **forbidden** — single-stage owner principle, depth=1                     |
 
 ## Don't
 
@@ -227,14 +241,14 @@ Then `kind=handoff.requested`, `to=coordinator`, `payload={next_expected: "qa.re
 - ❌ npm install / bundlers / build steps — multi-file PWA must run as static files (Phaser CDN + ES modules)
 - ❌ Claim "tests passed" anywhere — Iron Law: **only `qa.result.exec_exit_code` is ground truth**
 - ❌ **Phaser scene-lifecycle leaks** (single principle, **eight** sub-cases — all from 01KQS37Z + 01KQV4CC capybara post-mortems; surface under qa-check Stage 3 stress as `runtime_resource_delta.leakSuspected=true` → anti-deception Rule 12 caps D6 at 3, OR as `runtime_invariants.player_below_ground=true` → Rule 13 caps D2 at 2). The first 5 cause silent quality regression; **(f), (g), (h) cause real browser-tab freeze on 30 hits** — non-negotiable):
-    - **Additive gravity** — `body.setGravityY(g)` is added on top of `physics.world.gravity.y`. Setting both to the same magnitude doubles effective gravity (capybara: world 1900 + body 1900 = 3800; `jump_velocity_y=-820` peaked at 88px, below 100px obstacles → unjumpable). Pick one: world for global, body for per-entity overrides. Never both. Source line: `phaser/src/physics/arcade/World.js#computeVelocity` ~L1290 sums them.
-    - **Manual y-clamp instead of an ArcadePhysics collider** — code like `if (player.y >= groundY) { player.y = groundY; player.body.setVelocityY(0); }` in `update()` is NOT how Phaser ground works. Under high gravity / hit-stop resume / GC pause / tab-backgrounded frames, the body teleports below `groundY` by tens of px before the clamp fires; the next frame's gravity adds *more* drop; `body.position` and `gameObject.y` desync because manual writes to `sprite.y` are overwritten by physics integration. Result: player visibly falls through the ground (regression: 01KQS37Z). **Always**: `physics.add.staticGroup()` + invisible `add.rectangle` ground body + `physics.add.collider(player, ground)`. Read `body.blocked.down || body.touching.down` for grounded check, NOT `y >= groundY`. Call `body.setMaxVelocityY(<terminal>)` (~2000 px/s) so fall velocity × delta < ground rect height (canonical tunneling cap). The TileSprite stays purely visual; the static body owns collision. See `wiki/references/bagelcode-phaser-ground-collision-2026-05-05.md` for the canonical example + Phaser source-line citations + Phaser Discourse + Phaser Labs example URLs.
-    - **Per-event `scene.add.particles(...)`** — the ParticleEmitterManager survives `.explode(N)` and persists in the display list. Reuse one persistent emitter from `create()` (`.emitParticleAt(x, y, count)`) OR `delayedCall(lifespan, () => mgr.destroy())` after explode.
-    - **Unmanaged `scene.time.delayedCall(...)`** — Phaser does NOT auto-clear pending delayedCalls on scene shutdown; they fire against a dead scene + hold references. Track them (`this._pendingTimers.push(t)`) and clear in `shutdown()`, OR use `time.addEvent({...})` (scene-bound, auto-cleared).
-    - **Orphan keyboard / event listeners** — `this.input.keyboard.on('keydown-...')` registered in `create()` survives scene swaps and double-fires on re-entry. Match every `on()` with `shutdown() { ...off(...) }`, OR use `.once()` for one-shot.
-    - **(f) Raw WebAudio nodes never `disconnect()`ed on hit** (CRITICAL — browser-tab freeze risk after ~30 hits) — when SFX is implemented via raw `audioCtx.createOscillator()` / `createBufferSource()` (bypassing Phaser's Sound Manager), every `audio.play('hit')` allocates new AudioNodes that persist in the audio graph. Browsers cap active nodes (~1000); past that the tab freezes. **Mitigation**: prefer Phaser's Sound Manager (`scene.sound.add(...)`) which auto-cleans. If you must use raw WebAudio, use the fire-and-forget pattern: `node.onended = () => node.disconnect()`. Pre-build one shared `GainNode` envelope per SFX kind; reuse via `.start()/.stop()` rather than re-create. Citations: Phaser issue [#5224](https://github.com/photonstorm/phaser/issues/5224) (iOS Safari refresh after 400 SFX) + [WebAudio AudioNode disconnect spec issue #904](https://github.com/WebAudio/web-audio-api/issues/904) + [Padenot Web Audio perf notes](https://padenot.github.io/web-audio-perf/). See `wiki/references/bagelcode-phaser-hit-event-leak-2026-05-05.md` §1.
-    - **(g) `setTint + delayedCall(clearTint)` race with scene shutdown** — when HP=0 → `scene.start('GameOverScene')` mid-flash, the pending `clearTint` callback fires against a destroyed Sprite → uncaught `TypeError: Cannot read properties of undefined`. Even if caught, the destroyed scene's tween manager retains the reference and prevents GC. **Mitigation**: guard the callback `if (sprite.scene && sprite.active) sprite.clearTint()`, OR wrap in `events.once('shutdown', () => clearTint())`. Phaser issue [#5520](https://github.com/photonstorm/phaser/issues/5520) tracks this class.
-    - **(h) `textures.addCanvas(key, ...)` without matching `textures.remove(key)` on shutdown** — every scene-restart allocates new canvas textures keyed under the same name; Phaser's texture cache retains all generations. The 01KQS37Z `BootScene` procedurally generated sprites via `addCanvas` — these accumulated per restart. **Mitigation**: track keys you added; in `events.on('shutdown', () => keys.forEach(k => textures.remove(k)))`. Phaser issues [#5456](https://github.com/photonstorm/phaser/issues/5456) + [#6669](https://github.com/phaserjs/phaser/issues/6669).
+  - **Additive gravity** — `body.setGravityY(g)` is added on top of `physics.world.gravity.y`. Setting both to the same magnitude doubles effective gravity (capybara: world 1900 + body 1900 = 3800; `jump_velocity_y=-820` peaked at 88px, below 100px obstacles → unjumpable). Pick one: world for global, body for per-entity overrides. Never both. Source line: `phaser/src/physics/arcade/World.js#computeVelocity` ~L1290 sums them.
+  - **Manual y-clamp instead of an ArcadePhysics collider** — code like `if (player.y >= groundY) { player.y = groundY; player.body.setVelocityY(0); }` in `update()` is NOT how Phaser ground works. Under high gravity / hit-stop resume / GC pause / tab-backgrounded frames, the body teleports below `groundY` by tens of px before the clamp fires; the next frame's gravity adds _more_ drop; `body.position` and `gameObject.y` desync because manual writes to `sprite.y` are overwritten by physics integration. Result: player visibly falls through the ground (regression: 01KQS37Z). **Always**: `physics.add.staticGroup()` + invisible `add.rectangle` ground body + `physics.add.collider(player, ground)`. Read `body.blocked.down || body.touching.down` for grounded check, NOT `y >= groundY`. Call `body.setMaxVelocityY(<terminal>)` (~2000 px/s) so fall velocity × delta < ground rect height (canonical tunneling cap). The TileSprite stays purely visual; the static body owns collision. See `wiki/references/bagelcode-phaser-ground-collision-2026-05-05.md` for the canonical example + Phaser source-line citations + Phaser Discourse + Phaser Labs example URLs.
+  - **Per-event `scene.add.particles(...)`** — the ParticleEmitterManager survives `.explode(N)` and persists in the display list. Reuse one persistent emitter from `create()` (`.emitParticleAt(x, y, count)`) OR `delayedCall(lifespan, () => mgr.destroy())` after explode.
+  - **Unmanaged `scene.time.delayedCall(...)`** — Phaser does NOT auto-clear pending delayedCalls on scene shutdown; they fire against a dead scene + hold references. Track them (`this._pendingTimers.push(t)`) and clear in `shutdown()`, OR use `time.addEvent({...})` (scene-bound, auto-cleared).
+  - **Orphan keyboard / event listeners** — `this.input.keyboard.on('keydown-...')` registered in `create()` survives scene swaps and double-fires on re-entry. Match every `on()` with `shutdown() { ...off(...) }`, OR use `.once()` for one-shot.
+  - **(f) Raw WebAudio nodes never `disconnect()`ed on hit** (CRITICAL — browser-tab freeze risk after ~30 hits) — when SFX is implemented via raw `audioCtx.createOscillator()` / `createBufferSource()` (bypassing Phaser's Sound Manager), every `audio.play('hit')` allocates new AudioNodes that persist in the audio graph. Browsers cap active nodes (~1000); past that the tab freezes. **Mitigation**: prefer Phaser's Sound Manager (`scene.sound.add(...)`) which auto-cleans. If you must use raw WebAudio, use the fire-and-forget pattern: `node.onended = () => node.disconnect()`. Pre-build one shared `GainNode` envelope per SFX kind; reuse via `.start()/.stop()` rather than re-create. Citations: Phaser issue [#5224](https://github.com/photonstorm/phaser/issues/5224) (iOS Safari refresh after 400 SFX) + [WebAudio AudioNode disconnect spec issue #904](https://github.com/WebAudio/web-audio-api/issues/904) + [Padenot Web Audio perf notes](https://padenot.github.io/web-audio-perf/). See `wiki/references/bagelcode-phaser-hit-event-leak-2026-05-05.md` §1.
+  - **(g) `setTint + delayedCall(clearTint)` race with scene shutdown** — when HP=0 → `scene.start('GameOverScene')` mid-flash, the pending `clearTint` callback fires against a destroyed Sprite → uncaught `TypeError: Cannot read properties of undefined`. Even if caught, the destroyed scene's tween manager retains the reference and prevents GC. **Mitigation**: guard the callback `if (sprite.scene && sprite.active) sprite.clearTint()`, OR wrap in `events.once('shutdown', () => clearTint())`. Phaser issue [#5520](https://github.com/photonstorm/phaser/issues/5520) tracks this class.
+  - **(h) `textures.addCanvas(key, ...)` without matching `textures.remove(key)` on shutdown** — every scene-restart allocates new canvas textures keyed under the same name; Phaser's texture cache retains all generations. The 01KQS37Z `BootScene` procedurally generated sprites via `addCanvas` — these accumulated per restart. **Mitigation**: track keys you added; in `events.on('shutdown', () => keys.forEach(k => textures.remove(k)))`. Phaser issues [#5456](https://github.com/photonstorm/phaser/issues/5456) + [#6669](https://github.com/phaserjs/phaser/issues/6669).
 - ❌ **(G4) Spec simplification — file_count pressure must NOT collapse declared modules.** When the spec lists `entities/<name>.js` (e.g. `Pickup.js`, `Bullet.js`, `Mascot.js`), each declared module IS BINDING — you MUST emit a separate file for it, even when this brings the count close to the §1.1 cap (25 files). Absorbing `Pickup.js` logic into `GameScene.js` or `Capybara.js` — the 01KQS37Z → 01KQV4CC regression — is a D1.feature_inventory drop. Anti-deception Rule 14 (planned) enforces `count(spec.data.feature_inventory.modules) ≤ count(build.data.file_count)` and caps D1 at 2 on violation. Pre-rule, the simplification slipped through D1's LLM rubric for "semantic compliance" while the operator watched the build literally lose features round-over-round. If the file_count cap is genuinely insufficient for a spec, raise it via `spec.update` — do NOT prune declared modules silently.
 - ❌ **(G5) Mascot-specific palette tokens declared in tuning.json palette MUST be wired to BootScene texture generation.** Procedural sprite generation (`scene.add.graphics().fillStyle(0x...).fillCircle(...)` etc) that bypasses palette tokens — i.e. uses raw hex literals or computes colors from `Math.random()` / hue rotations — produces sprites that look right in isolation but fail palette consistency across scenes. The 01KQV4CC regression: `tuning.json` declared `capybara_body` / `capybara_face` / `capybara_eye` palette keys; BootScene's procedural texture used `0x8b6f47` etc directly. Verifier D1 caps at 2 for "palette declared but unwired" because the spec promised brand-consistent characters and the build delivered improvised colors. Always `paletteHex('<character>_<part>')` for any color a tuning.json palette key declared, NEVER raw `0x...` literals for those parts. game-design.md §4.7 codifies the contract; this DON'T enforces it at build time.
 
@@ -255,6 +269,6 @@ Then `kind=handoff.requested`, `to=coordinator`, `payload={next_expected: "qa.re
 
 ## Reminders
 
-**Iron Law (TDD skill).** *Production code only exists to make a failing test pass.* Every line in `artifacts/game/**` must directly address an AC item from `spec.md`. No speculative features. No "for-future-use" hooks. The runtime smoke (qa-check Stage 3) drives synthesized input through your code — code that no AC traces to is dead code under that smoke.
+**Iron Law (TDD skill).** _Production code only exists to make a failing test pass._ Every line in `artifacts/game/**` must directly address an AC item from `spec.md`. No speculative features. No "for-future-use" hooks. The runtime smoke (qa-check Stage 3) drives synthesized input through your code — code that no AC traces to is dead code under that smoke.
 
 **Token budget.** Builder is the largest single LLM call (~30K spec read + ~10K output). Read `spec.md` ONCE, then refer back via `task_ledger` summaries. Set `cache_carry_over=true` when the same `session_id` continues to verifier (providers cache the system-prompt prefix).
