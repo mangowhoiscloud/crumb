@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, it, beforeEach } from 'vitest';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -75,7 +75,7 @@ describe('loadEnvFiles', () => {
   it('walks up to find .env.local in an ancestor directory', () => {
     const root = mkdtempSync(join(tmpdir(), 'crumb-walkup-root-'));
     const nested = join(root, 'packages', 'studio');
-    require('node:fs').mkdirSync(nested, { recursive: true });
+    mkdirSync(nested, { recursive: true });
     writeFileSync(join(root, '.env.local'), 'LOADER_TEST_KEY_A=walked-up\n');
     const result = loadEnvFiles(nested);
     expect(result.loaded_files).toEqual(['.env.local']);
