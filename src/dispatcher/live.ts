@@ -11,9 +11,9 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import type { Effect, SpawnEffect } from '../effects/types.js';
 import type { Actor, Provider } from '../protocol/types.js';
 import type { TranscriptWriter } from '../transcript/writer.js';
-import type { AdapterRegistry } from '../adapters/types.js';
+import type { AdapterRegistry, SpawnResult } from '../adapters/types.js';
 import { runQaCheckEffect } from './qa-runner.js';
-import type { Harness, PresetSpec } from './preset-loader.js';
+import type { ActorBinding, Harness, PresetSpec } from './preset-loader.js';
 import { probeAdapter } from '../helpers/adapter-health.js';
 
 /**
@@ -603,7 +603,26 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
       }
       let stderrBuffered = '';
 
-      let result;
+      // PR-SpawnThrowRecover (2026-05-06) — 5 adapters, 4 throw paths:
+      //   - gemini-local.ts:52 `throw new Error('sandwich not found')`
+      //   - gemini-local.ts:101 child.on('error', reject) (process-spawn EACCES etc.)
+      //   - gemini-sdk.ts:196 abort signal mid-flight
+      //   - gemini-sdk.ts:205 retry-exhausted re-throw
+      // Pre-PR these threw out of `await adapter.spawn()` → finally ran timer
+      // cleanup but NO catch existed; the post-spawn code path (error event
+      // emit + agent.stop) was outside the try, so it never ran. Coordinator's
+      // `.catch(fail)` killed the entire session. Studio observers saw
+      // dispatch.spawn note + agent.wake then silence forever — confusing
+      // because the session also rejected the runSession promise (no
+      // kind=done either).
+      // Now: catch the throw, synthesize a SpawnResult representing the
+      // failure (exitCode=-1 with the error message in stderr), and let the
+      // existing post-spawn code path emit the error event + agent.stop.
+      // Session continues — reducer's error case trips the actor's circuit
+      // breaker, dispatcher swaps to fallback or terminates per existing
+      // OPEN-state logic.
+      let result: SpawnResult;
+      let spawnThrew: Error | null = null;
       try {
         result = await adapter.spawn({
           actor: effect.actor,
@@ -756,6 +775,17 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
           ...(judgeInputPath ? { judgeInputPath } : {}),
           ...(plannerInputPath ? { plannerInputPath } : {}),
         });
+      } catch (err) {
+        // Synthesize a SpawnResult so post-spawn code (error event + agent.stop)
+        // runs uniformly. Adapter that throws is treated identically to one
+        // that returns exitCode != 0.
+        spawnThrew = err instanceof Error ? err : new Error(String(err));
+        result = {
+          exitCode: -1,
+          stdout: '',
+          stderr: `adapter.spawn threw: ${spawnThrew.message}`,
+          durationMs: Date.now() - spawnStartedAt,
+        };
       } finally {
         timers.cleanup();
         // Only deregister this entry if it still references our controller —
