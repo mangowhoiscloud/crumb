@@ -1,7 +1,31 @@
 import { describe, expect, it } from 'vitest';
 
 import { checkAntiDeception } from './anti-deception.js';
-import type { Message } from '../protocol/types.js';
+import type { Message, Provider } from '../protocol/types.js';
+
+/**
+ * Verifier × builder provider pair — single source of truth for the
+ * anti-deception test fixture. Anti-deception Rule 4 (same-provider
+ * self-bias, src/validator/anti-deception.ts:182-228) fires when
+ * `judgeScore.metadata.provider === input.builderProvider`, applying a
+ * 0.85 discount to D1+D3+D5. Most rules in this file are tested in
+ * isolation from Rule 4 by using cross-provider (`CROSS_PROVIDER`);
+ * Rule 4 tests themselves use `sameProvider(p)`.
+ *
+ * Pre-extraction the verifier provider lived in `judgeScore`'s default
+ * metadata and the builder provider was hardcoded as `'openai'` in 33
+ * sites — implicit cross-provider intent that broke when someone
+ * touched either side without knowing about the other. The named
+ * helpers make the pairing explicit and reduce the bug surface.
+ */
+const CROSS_PROVIDER: { verifier: Provider; builder: Provider } = {
+  verifier: 'google',
+  builder: 'openai',
+};
+const sameProvider = (p: Provider): { verifier: Provider; builder: Provider } => ({
+  verifier: p,
+  builder: p,
+});
 
 const judgeScore = (overrides: Partial<Message>): Message => ({
   id: '01H0000000000000000000000A',
@@ -19,7 +43,7 @@ const judgeScore = (overrides: Partial<Message>): Message => ({
     aggregate: 28,
     verdict: 'PASS',
   },
-  metadata: { provider: 'google' },
+  metadata: { provider: CROSS_PROVIDER.verifier },
   ...overrides,
 });
 
@@ -29,7 +53,7 @@ describe('anti-deception validator', () => {
       judgeScore: judgeScore({}),
       qaResult: { exec_exit_code: 1 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
     });
     expect(result.violations).toContain('verify_pass_without_exec_zero');
     expect(result.scores.verdict).toBe('FAIL');
@@ -47,7 +71,7 @@ describe('anti-deception validator', () => {
       }),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
     });
     expect(result.violations).toContain('verifier_overrode_d2_ground_truth');
     expect(result.scores.D2?.score).toBe(5);
@@ -63,7 +87,7 @@ describe('anti-deception validator', () => {
       }),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 2, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
     });
     expect(result.violations).toContain('verifier_overrode_d4_ground_truth');
     expect(result.scores.D4?.score).toBe(2);
@@ -79,11 +103,12 @@ describe('anti-deception validator', () => {
     // scores.D{3,5}.score (the verifier's raw LLM-emitted value); the
     // reducer-auto half is left untouched and combineDimScore averages
     // them in code, so this is mathematically the LLM-half-only discount.
+    const same = sameProvider('openai');
     const result = checkAntiDeception({
-      judgeScore: judgeScore({ metadata: { provider: 'openai' } }),
+      judgeScore: judgeScore({ metadata: { provider: same.verifier } }),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: same.builder,
     });
     expect(result.violations).toContain('self_bias_risk_same_provider');
     expect(result.violations).toContain('self_bias_score_discounted');
@@ -104,9 +129,10 @@ describe('anti-deception validator', () => {
     // aggregate falls below 24 threshold, demoting to PARTIAL via the
     // standard floor (line 142). The v0.3.0 explicit PASS → PARTIAL gate is
     // gone; the discount + threshold combo replaces it.
+    const same = sameProvider('openai');
     const result = checkAntiDeception({
       judgeScore: judgeScore({
-        metadata: { provider: 'openai' },
+        metadata: { provider: same.verifier },
         scores: {
           D1: { score: 5, source: 'verifier-llm' },
           D2: { score: 4, source: 'qa-check-effect' },
@@ -120,7 +146,7 @@ describe('anti-deception validator', () => {
       }),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 3, D4: 4, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: same.builder,
     });
     expect(result.violations).toContain('self_bias_score_discounted');
     expect(result.scores.aggregate).toBeLessThan(24);
@@ -133,11 +159,12 @@ describe('anti-deception validator', () => {
     // 4.25 + 5 + (3.4+4)/2 + 5 + (3.4+4)/2 + 5 = 26.65. Above 24 threshold
     // → PASS holds. The discount made the score honest but didn't
     // artificially demote.
+    const same = sameProvider('openai');
     const result = checkAntiDeception({
-      judgeScore: judgeScore({ metadata: { provider: 'openai' } }),
+      judgeScore: judgeScore({ metadata: { provider: same.verifier } }),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: same.builder,
     });
     expect(result.violations).toContain('self_bias_risk_same_provider');
     expect(result.scores.aggregate).toBeGreaterThanOrEqual(24);
@@ -146,10 +173,10 @@ describe('anti-deception validator', () => {
 
   it('Rule 4: cross-provider PASS unchanged (no discount, no violations)', () => {
     const result = checkAntiDeception({
-      judgeScore: judgeScore({ metadata: { provider: 'google' } }),
+      judgeScore: judgeScore({ metadata: { provider: CROSS_PROVIDER.verifier } }),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
     });
     expect(result.violations).not.toContain('self_bias_risk_same_provider');
     expect(result.violations).not.toContain('self_bias_score_discounted');
@@ -159,9 +186,10 @@ describe('anti-deception validator', () => {
   });
 
   it('Rule 4: same-provider FAIL stays FAIL — discount applies but verdict already failing', () => {
+    const same = sameProvider('openai');
     const result = checkAntiDeception({
       judgeScore: judgeScore({
-        metadata: { provider: 'openai' },
+        metadata: { provider: same.verifier },
         scores: {
           D1: { score: 1, source: 'verifier-llm' },
           D2: { score: 5, source: 'qa-check-effect' },
@@ -174,7 +202,7 @@ describe('anti-deception validator', () => {
       }),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 1, D4: 5, D5_auto: 1 },
-      builderProvider: 'openai',
+      builderProvider: same.builder,
     });
     expect(result.violations).toContain('self_bias_risk_same_provider');
     expect(result.scores.D1?.score).toBeCloseTo(0.85, 5);
@@ -201,7 +229,7 @@ describe('anti-deception validator', () => {
       }),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 3, D4: 5, D5_auto: 2 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
     });
     expect(result.scores.aggregate).toBe(27);
     // Verifier inflating its LLM-only D3 from a sane 4 to 5 no longer creates a
@@ -215,7 +243,7 @@ describe('anti-deception validator', () => {
       judgeScore: judgeScore({}),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
     });
     expect(result.violations).toEqual([]);
     expect(result.scores.verdict).toBe('PASS');
@@ -239,7 +267,7 @@ describe('anti-deception validator', () => {
       }),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
       researchVideoEvidenceIds: ['01H0000000000000000000VID1', '01H0000000000000000000VID2'],
     });
     expect(result.violations).toContain('researcher_video_evidence_missing');
@@ -266,7 +294,7 @@ describe('anti-deception validator', () => {
       }),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
       researchVideoEvidenceIds: ['01H0000000000000000000VID1', '01H0000000000000000000VID2'],
     });
     expect(result.violations).not.toContain('researcher_video_evidence_missing');
@@ -288,7 +316,7 @@ describe('anti-deception validator', () => {
       }),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
       researchVideoEvidenceIds: ['01H0000000000000000000VID1'],
     });
     expect(result.violations).not.toContain('researcher_video_evidence_missing');
@@ -300,7 +328,7 @@ describe('anti-deception validator', () => {
       judgeScore: judgeScore({}),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
       researchVideoEvidenceIds: [],
     });
     expect(result.violations).not.toContain('researcher_video_evidence_missing');
@@ -327,7 +355,7 @@ describe('anti-deception validator', () => {
       }),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
       researchVideoEvidenceIds: ['01H0000000000000000000VID1'],
     });
     expect(result.violations).toContain('researcher_video_evidence_missing');
@@ -341,7 +369,7 @@ describe('anti-deception validator', () => {
     // Aggregate = 2+5+5+5+5+5 = 27 ≥ 24, but D1=2 fails the LLM-judge floor.
     const result = checkAntiDeception({
       judgeScore: judgeScore({
-        metadata: { provider: 'google' },
+        metadata: { provider: CROSS_PROVIDER.verifier },
         scores: {
           D1: { score: 2, source: 'verifier-llm' },
           D2: { score: 5, source: 'qa-check-effect' },
@@ -354,7 +382,7 @@ describe('anti-deception validator', () => {
       }),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 5, D4: 5, D5_auto: 5 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
     });
     expect(result.violations).toContain('composite_gaming_d1_d5_below_minimum');
     expect(result.scores.verdict).toBe('PARTIAL');
@@ -363,7 +391,7 @@ describe('anti-deception validator', () => {
   it('Rule 6: D5 < 3 demotes PASS → PARTIAL', () => {
     const result = checkAntiDeception({
       judgeScore: judgeScore({
-        metadata: { provider: 'google' },
+        metadata: { provider: CROSS_PROVIDER.verifier },
         scores: {
           D1: { score: 5, source: 'verifier-llm' },
           D2: { score: 5, source: 'qa-check-effect' },
@@ -376,7 +404,7 @@ describe('anti-deception validator', () => {
       }),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 5, D4: 5, D5_auto: 2 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
     });
     expect(result.violations).toContain('composite_gaming_d1_d5_below_minimum');
     expect(result.scores.verdict).toBe('PARTIAL');
@@ -385,7 +413,7 @@ describe('anti-deception validator', () => {
   it('Rule 6: D1 = 3 AND D5 = 3 (at the floor) stays PASS', () => {
     const result = checkAntiDeception({
       judgeScore: judgeScore({
-        metadata: { provider: 'google' },
+        metadata: { provider: CROSS_PROVIDER.verifier },
         scores: {
           D1: { score: 3, source: 'verifier-llm' },
           D2: { score: 5, source: 'qa-check-effect' },
@@ -398,7 +426,7 @@ describe('anti-deception validator', () => {
       }),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 3 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
     });
     expect(result.violations).not.toContain('composite_gaming_d1_d5_below_minimum');
     expect(result.scores.verdict).toBe('PASS');
@@ -407,7 +435,7 @@ describe('anti-deception validator', () => {
   it('Rule 6: FAIL stays FAIL even when D1/D5 fall below floor (idempotent)', () => {
     const result = checkAntiDeception({
       judgeScore: judgeScore({
-        metadata: { provider: 'google' },
+        metadata: { provider: CROSS_PROVIDER.verifier },
         scores: {
           D1: { score: 1, source: 'verifier-llm' },
           D2: { score: 5, source: 'qa-check-effect' },
@@ -420,7 +448,7 @@ describe('anti-deception validator', () => {
       }),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 1, D4: 5, D5_auto: 1 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
     });
     // Rule 6 only fires on PASS (the gaming case). FAIL stays FAIL.
     expect(result.violations).not.toContain('composite_gaming_d1_d5_below_minimum');
@@ -428,9 +456,10 @@ describe('anti-deception validator', () => {
   });
 
   it('Rule 6: composes with Rule 4 — same-provider PASS with D1<3 stays PARTIAL via either rule', () => {
+    const same = sameProvider('openai');
     const result = checkAntiDeception({
       judgeScore: judgeScore({
-        metadata: { provider: 'openai' }, // same as builder → Rule 4 fires
+        metadata: { provider: same.verifier },
         scores: {
           D1: { score: 2, source: 'verifier-llm' }, // D1<3 → Rule 6 fires too
           D2: { score: 5, source: 'qa-check-effect' },
@@ -443,7 +472,7 @@ describe('anti-deception validator', () => {
       }),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 5, D4: 5, D5_auto: 5 },
-      builderProvider: 'openai',
+      builderProvider: same.builder,
     });
     expect(result.violations).toContain('self_bias_risk_same_provider');
     expect(result.violations).toContain('composite_gaming_d1_d5_below_minimum');
@@ -462,7 +491,7 @@ describe('anti-deception validator', () => {
         ],
       },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
     });
     expect(result.violations).toContain('verify_pass_with_ac_failure');
     expect(result.scores.D1?.score).toBe(2);
@@ -485,7 +514,7 @@ describe('anti-deception validator', () => {
         ],
       },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
     });
     expect(result.violations).not.toContain('verify_pass_with_ac_failure');
     expect(result.scores.D1?.score).toBe(5);
@@ -510,7 +539,7 @@ describe('anti-deception validator', () => {
         ac_results: [{ ac_id: 'AC1', status: 'FAIL' }],
       },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
     });
     expect(result.violations).not.toContain('verify_pass_with_ac_failure');
     expect(result.scores.D1?.score).toBe(5);
@@ -521,7 +550,7 @@ describe('anti-deception validator', () => {
       judgeScore: judgeScore({}),
       qaResult: { exec_exit_code: 0, ac_results: [] },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
     });
     expect(result.violations).not.toContain('verify_pass_with_ac_failure');
     expect(result.scores.D1?.score).toBe(5);
@@ -539,7 +568,7 @@ describe('anti-deception validator', () => {
         ],
       },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
     });
     expect(result.violations).not.toContain('verify_pass_with_ac_failure');
     expect(result.scores.D1?.score).toBe(5);
@@ -597,7 +626,7 @@ describe('anti-deception validator', () => {
       judgeScore: judgeScoreWithCitedVideo({}),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
       researchPlan: samplePlan,
       researchVideoEvidenceIds: ['01H0000000000000000000VID'],
       researchEvidenceRefsCited: [
@@ -615,7 +644,7 @@ describe('anti-deception validator', () => {
       judgeScore: judgeScoreWithCitedVideo({}),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
       researchPlan: samplePlan,
       researchVideoEvidenceIds: ['01H0000000000000000000VID'],
       researchEvidenceRefsCited: [
@@ -633,7 +662,7 @@ describe('anti-deception validator', () => {
       judgeScore: judgeScore({}),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
       researchEvidenceRefsCited: ['https://anywhere.example/page'],
     });
     expect(result.violations).not.toContain('research_plan_violation');
@@ -644,7 +673,7 @@ describe('anti-deception validator', () => {
       judgeScore: judgeScore({}),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
       researchPlan: samplePlan,
       researchEvidenceRefsCited: [],
     });
@@ -660,7 +689,7 @@ describe('anti-deception validator', () => {
       judgeScore: judgeScoreWithCitedVideo({}),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
       researchPlan: samplePlan,
       researchVideoEvidenceIds: ['01H0000000000000000000VID'],
       researchEvidenceRefsCited: [
@@ -685,7 +714,7 @@ describe('anti-deception validator', () => {
       judgeScore: judgeScoreWithCitedVideo({}),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
       researchPlan: tightPlan,
       researchVideoEvidenceIds: ['01H0000000000000000000VID'],
       researchEvidenceRefsCited: [
@@ -705,7 +734,7 @@ describe('anti-deception validator', () => {
       judgeScore: judgeScoreWithCitedVideo({}),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
       researchPlan: planAnchorless,
       researchVideoEvidenceIds: ['01H0000000000000000000VID'],
       researchEvidenceRefsCited: [
@@ -721,7 +750,7 @@ describe('anti-deception validator', () => {
       judgeScore: judgeScoreWithCitedVideo({}),
       qaResult: { exec_exit_code: 0 },
       autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
-      builderProvider: 'openai',
+      builderProvider: CROSS_PROVIDER.builder,
       researchPlan: samplePlan,
       researchVideoEvidenceIds: ['01H0000000000000000000VID'],
       researchEvidenceRefsCited: [
