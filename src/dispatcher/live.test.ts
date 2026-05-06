@@ -345,6 +345,57 @@ describe('dispatcher usage forwarding', () => {
     expect(stop?.metadata?.provider).toBe('anthropic');
   });
 
+  // PR-Tier2-Drift-Consolidation (2026-05-06) — inferBindingFromAdapter
+  // was a 5-case switch with hardcoded provider+model strings that mirrored
+  // HARNESS_DEFAULT_MODEL in preset-loader.ts. Post-PR they share one SoT.
+  // This test pins the contract: every adapter id known to the dispatcher
+  // resolves to a non-null binding whose (harness, provider, model) match
+  // the same fields HARNESS_DEFAULT_MODEL exposes for the resolved harness.
+  // Drift = test fails. Adding a new adapter requires touching both
+  // ADAPTER_PRIMARY_HARNESS and HARNESS_DEFAULT_MODEL.
+  it('PR-Tier2-Drift: every known adapter id resolves via shared HARNESS_DEFAULT_MODEL SoT', async () => {
+    // Cover each adapter id by spawning an adapter with that id under
+    // ambient mode (no preset binding) → wake metadata is sourced from
+    // inferBindingFromAdapter → derived from HARNESS_DEFAULT_MODEL.
+    type AdapterId = 'claude-local' | 'codex-local' | 'gemini-local' | 'gemini-sdk' | 'mock';
+    const expected: Record<AdapterId, { harness: string; provider: string; model: string }> = {
+      'claude-local': { harness: 'claude-code', provider: 'anthropic', model: 'claude-sonnet-4-6' },
+      'codex-local': { harness: 'codex', provider: 'openai', model: 'gpt-5.5-codex' },
+      'gemini-local': {
+        harness: 'gemini-cli',
+        provider: 'google',
+        model: 'gemini-3.1-pro-preview',
+      },
+      'gemini-sdk': { harness: 'gemini-sdk', provider: 'google', model: 'gemini-3.1-pro-preview' },
+      mock: { harness: 'mock', provider: 'none', model: 'fixture-v1' },
+    };
+    for (const adapterId of Object.keys(expected) as AdapterId[]) {
+      class Stub implements Adapter {
+        readonly id = adapterId;
+        async health(): Promise<{ ok: boolean }> {
+          return { ok: true };
+        }
+        async spawn(): Promise<SpawnResult> {
+          return { exitCode: 0, stdout: '', stderr: '', durationMs: 1 };
+        }
+      }
+      const adapter = new Stub();
+      const deps = await makeTimeoutDeps(adapter, 1000);
+      // Pre-spawn probe spawns the adapter's CLI binary (codex --version etc.)
+      // which CI doesn't have. Prime the cache so the probe short-circuits to
+      // healthy. claude-local + mock skip the probe entirely (live.ts:296).
+      resetAdapterHealthCache();
+      primeAdapterHealthCacheForTest(adapterId, { healthy: true, reason: 'test-fixture' });
+      await dispatch({ ...spawnEffect, adapter: adapterId }, deps);
+      const events = await readEvents(deps.transcriptPath);
+      const wake = events.find((e) => e.kind === 'agent.wake');
+      const exp = expected[adapterId];
+      expect(wake?.metadata?.harness, `adapter=${adapterId}`).toBe(exp.harness);
+      expect(wake?.metadata?.provider, `adapter=${adapterId}`).toBe(exp.provider);
+      expect(wake?.metadata?.model, `adapter=${adapterId}`).toBe(exp.model);
+    }
+  });
+
   // PR-SubstitutionStamp (B option, 2026-05-06) — when reducer sets
   // adapter_override (e.g. circuit-OPEN swap to claude-local) but a preset
   // binding still says harness=codex, dispatcher should detect the mismatch

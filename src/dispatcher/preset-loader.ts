@@ -67,8 +67,16 @@ const SYSTEM_FALLBACK: AmbientContext = {
   model: 'claude-sonnet-4-6',
 };
 
-/** Default model per harness — used when ambient model unknown. */
-const HARNESS_DEFAULT_MODEL: Record<Harness, { provider: Provider; model: string }> = {
+/**
+ * Default model per harness — used when ambient model unknown. Exported
+ * (PR-Tier2-Drift-Consolidation 2026-05-06) so `src/dispatcher/live.ts`'s
+ * `inferBindingFromAdapter` can derive its (provider, model) defaults
+ * from the same SoT instead of duplicating the table. Pre-PR the two
+ * tables drifted silently — drift surfaced only when a real session
+ * stamped inconsistent metadata across agent.wake / agent.stop /
+ * tool.call. Now: change this table → both call paths track.
+ */
+export const HARNESS_DEFAULT_MODEL: Record<Harness, { provider: Provider; model: string }> = {
   'claude-code': { provider: 'anthropic', model: 'claude-sonnet-4-6' },
   codex: { provider: 'openai', model: 'gpt-5.5-codex' },
   'gemini-cli': { provider: 'google', model: 'gemini-3.1-pro-preview' },
