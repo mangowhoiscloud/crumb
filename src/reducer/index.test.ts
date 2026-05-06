@@ -104,7 +104,7 @@ describe('reducer', () => {
     expect((effects[0] as { persistence_profile?: unknown }).persistence_profile).toBeUndefined();
   });
 
-  it('routes spec → spawn(builder, codex-local) by default', () => {
+  it('PR-SentinelExtend: routes spec → spawn(builder, @ambient) so dispatcher follows binding instead of forcing codex-local', () => {
     const s0 = initialState('sess-test');
     const spec = fixed({
       from: 'planner-lead',
@@ -116,7 +116,7 @@ describe('reducer', () => {
     expect(state.task_ledger.acceptance_criteria).toEqual(['ac1', 'ac2', 'ac3']);
     expect(state.task_ledger.facts).toHaveLength(3);
     expect(effects).toEqual([
-      { type: 'spawn', actor: 'builder', adapter: 'codex-local', sandwich_appends: [] },
+      { type: 'spawn', actor: 'builder', adapter: FOLLOW_BINDING_ADAPTER, sandwich_appends: [] },
     ]);
   });
 
@@ -139,7 +139,7 @@ describe('reducer', () => {
     });
   });
 
-  it('v0.1: routes qa.result → spawn(verifier)', () => {
+  it('PR-SentinelExtend: routes qa.result → spawn(verifier, @ambient) so dispatcher follows binding (gemini-cli for cross-provider self-bias mitigation)', () => {
     const s0 = initialState('sess-test');
     const qaResult = fixed({
       id: '01H0000000000000000000000C',
@@ -152,7 +152,7 @@ describe('reducer', () => {
 
     expect(state.progress_ledger.next_speaker).toBe('verifier');
     expect(effects).toEqual([
-      { type: 'spawn', actor: 'verifier', adapter: 'claude-local', sandwich_appends: [] },
+      { type: 'spawn', actor: 'verifier', adapter: FOLLOW_BINDING_ADAPTER, sandwich_appends: [] },
     ]);
   });
 
