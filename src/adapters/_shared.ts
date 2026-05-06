@@ -117,11 +117,13 @@ export function buildAdapterEnv(req: SpawnRequest): NodeJS.ProcessEnv {
     ...(req.wakeEventId ? { CRUMB_WAKE_EVENT_ID: req.wakeEventId } : {}),
     // PR-SubstitutionEnv (2026-05-06) — propagate adapter substitution flag
     // + intended model so the subprocess's stampEnvMetadata can stamp them
-    // on every actor-emit event. Pre-PR only dispatcher-emit events
-    // (wake/stop/dispatch.spawn note/tool.call) carried these; actor-emit
-    // events (step.research / step.judge / build / handoff.requested) lost
-    // the flag, causing Studio's NodeInspector chip to flicker on/off as
-    // the latest event alternated between dispatcher and actor sources.
+    // on every actor-emit event. Pre-PR only the dispatcher-emit events
+    // wake/stop/dispatch.spawn-note carried these (tool.call missed them
+    // entirely until PR-ResolveSpawnBinding 2026-05-06 closed that gap as
+    // well); actor-emit events (step.research / step.judge / build /
+    // handoff.requested) lost the flag, causing Studio's NodeInspector chip
+    // to flicker on/off as the latest event alternated between dispatcher
+    // and actor sources.
     ...(req.adapterSubstituted ? { CRUMB_ADAPTER_SUBSTITUTED: '1' } : {}),
     ...(req.intendedModel ? { CRUMB_INTENDED_MODEL: req.intendedModel } : {}),
   };

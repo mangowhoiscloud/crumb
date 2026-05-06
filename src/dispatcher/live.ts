@@ -193,6 +193,61 @@ function inferBindingFromAdapter(
   return { harness, provider: def.provider, model: def.model };
 }
 
+/**
+ * Resolved (harness, provider, model, intendedModel, effort) tuple for a
+ * single spawn — single source of truth replacing 5 open-coded variants
+ * scattered across `case 'spawn'` (pre-spawn `dispatch.spawn` note,
+ * `agent.wake`, `adapter.spawn()` call args, the `onProgress` `tool.call`
+ * closure, and `agent.stop`). Each variant was open-coding the same
+ * `adapterSubstituted ? fallback : (binding ?? fallback)` pattern with
+ * subtle drift; PR-LeakAudit-O1/O2/O4/O6/O7/O8 + PR-SubstitutionStamp +
+ * PR-SubstitutionEnv each had to patch 4 of 5 sites identically. PR-Resolve
+ * SpawnBinding (2026-05-06) collapses them.
+ *
+ * Truth rule: when the dispatcher swapped the configured adapter
+ * (e.g. gemini-sdk → claude-local because GEMINI_API_KEY missing), the
+ * *actual* spawn runs on the substituted adapter's defaults — emit those as
+ * harness/provider/model and preserve the user's intent in `intendedModel`.
+ * When NOT substituted, the binding wins (with the inferred fallback as a
+ * last resort for ambient mode where no preset declared this actor).
+ *
+ * Frontier alignment: matches OTel GenAI Semantic Conventions
+ * (`gen_ai.request.model` = configured intent vs `gen_ai.response.model` =
+ * actual model — disclosure of both is REQUIRED for cost attribution +
+ * cross-provider comparison). Studio NodeInspector / scorer / OTel exporter
+ * all expect this triple to be coherent on every event.
+ */
+interface ResolvedSpawnBinding {
+  harness?: Harness;
+  provider?: Provider;
+  model?: string;
+  /** User's configured model when the adapter was substituted; null otherwise. */
+  intendedModel: string | null;
+  effort?: 'low' | 'med' | 'high';
+  adapterSubstituted: boolean;
+  intendedAdapterId: string;
+}
+
+function resolveSpawnBinding(args: {
+  binding: ActorBinding | undefined;
+  adapterId: string;
+  intendedAdapterId: string;
+  adapterSubstituted: boolean;
+}): ResolvedSpawnBinding {
+  const fallback = inferBindingFromAdapter(args.adapterId);
+  const sub = args.adapterSubstituted;
+  const b = args.binding;
+  return {
+    harness: sub ? fallback?.harness : (b?.harness ?? fallback?.harness),
+    provider: sub ? fallback?.provider : (b?.provider ?? fallback?.provider),
+    model: sub ? fallback?.model : (b?.model ?? fallback?.model),
+    intendedModel: sub ? (b?.model ?? null) : null,
+    effort: b?.effort,
+    adapterSubstituted: sub,
+    intendedAdapterId: args.intendedAdapterId,
+  };
+}
+
 export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<void> {
   switch (effect.type) {
     case 'spawn': {
@@ -496,48 +551,48 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
       // "what binding did this spawn run on?" without walking forward through
       // 14 events to find a stamped kind=build. Pre-fix the body listed only
       // `actor=X adapter=Y sandwich=...` with no binding info.
-      const spawnBindingFallback = inferBindingFromAdapter(adapterId);
-      // PR-SubstitutionStamp (B option) — when adapter was substituted, the
-      // ACTUAL spawn runs on `adapterId`'s default binding (claude-local =>
-      // claude-sonnet-4-6), not on the user's original `binding.model`. Stamp
-      // metadata.model with the truth + preserve `binding.model` as
-      // `intended_model` so OTel + Studio detail panel can show both.
-      const spawnHarness = adapterSubstituted
-        ? (spawnBindingFallback?.harness ?? null)
-        : (binding?.harness ?? spawnBindingFallback?.harness ?? null);
-      const spawnProvider = adapterSubstituted
-        ? (spawnBindingFallback?.provider ?? null)
-        : (binding?.provider ?? spawnBindingFallback?.provider ?? null);
-      const spawnModel = adapterSubstituted
-        ? (spawnBindingFallback?.model ?? null)
-        : (binding?.model ?? spawnBindingFallback?.model ?? null);
-      const intendedModel = adapterSubstituted ? (binding?.model ?? null) : null;
-      const spawnEffort = binding?.effort ?? null;
+      // PR-ResolveSpawnBinding (2026-05-06) — single source of truth for
+      // (harness, provider, model, intendedModel, effort) tuple. Replaces 5
+      // open-coded variants that previously drifted independently across PRs.
+      // See `resolveSpawnBinding` above for the truth rule + frontier alignment.
+      const resolved = resolveSpawnBinding({
+        binding,
+        adapterId,
+        intendedAdapterId,
+        adapterSubstituted,
+      });
       await deps.writer.append({
         session_id: deps.sessionId,
         from: 'system',
         kind: 'note',
         body:
           `dispatch.spawn → actor=${effect.actor} adapter=${adapterId}` +
-          (spawnHarness ? ` harness=${spawnHarness}` : '') +
-          (spawnProvider ? ` provider=${spawnProvider}` : '') +
-          (spawnModel ? ` model=${spawnModel}` : '') +
-          (intendedModel
-            ? ` (intended=${intendedModel}, substituted from ${intendedAdapterId})`
+          (resolved.harness ? ` harness=${resolved.harness}` : '') +
+          (resolved.provider ? ` provider=${resolved.provider}` : '') +
+          (resolved.model ? ` model=${resolved.model}` : '') +
+          (resolved.intendedModel
+            ? ` (intended=${resolved.intendedModel}, substituted from ${intendedAdapterId})`
             : '') +
-          (spawnEffort ? ` effort=${spawnEffort}` : '') +
+          (resolved.effort ? ` effort=${resolved.effort}` : '') +
           ` sandwich=${sandwichPath}`,
         data: {
           actor: effect.actor,
           adapter: adapterId,
           sandwich_path: sandwichPath,
           has_prompt: Boolean(effect.prompt && effect.prompt.length > 0),
-          ...(spawnHarness ? { harness: spawnHarness } : {}),
-          ...(spawnProvider ? { provider: spawnProvider } : {}),
-          ...(spawnModel ? { model: spawnModel } : {}),
-          ...(intendedModel ? { intended_model: intendedModel } : {}),
-          ...(adapterSubstituted ? { intended_adapter: intendedAdapterId } : {}),
-          ...(spawnEffort ? { effort: spawnEffort } : {}),
+          ...(resolved.harness ? { harness: resolved.harness } : {}),
+          ...(resolved.provider ? { provider: resolved.provider } : {}),
+          ...(resolved.model ? { model: resolved.model } : {}),
+          ...(resolved.intendedModel ? { intended_model: resolved.intendedModel } : {}),
+          // PR-DropDeadIntendedAdapter (2026-05-06) — `data.intended_adapter` had
+          // zero consumers across src/ and packages/studio (verified via grep).
+          // The body string already says "substituted from <id>" for human
+          // readers; the structured field was payload-only with no reader.
+          // Removed per defect-matrix "schema field claimed but never consumed"
+          // axis. If a future Studio panel needs the structured form, derive
+          // from `metadata.adapter_substituted=true` + the body, or re-add
+          // here together with the consumer in the same PR.
+          ...(resolved.effort ? { effort: resolved.effort } : {}),
         },
         metadata: {
           visibility: 'private',
@@ -559,23 +614,6 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
       // `agent.wake`, the waterfall reducer simply overwrites this one (newer
       // wakeId wins), which is fine — span ends at first `agent.stop` either
       // way. Marked deterministic so anti-deception/verifier ignore it.
-      const fallbackBinding = inferBindingFromAdapter(adapterId);
-      // PR-SubstitutionStamp — when substituted, prefer the actual adapter's
-      // fallback (truth) and emit binding.model only as `intended_model`.
-      const wakeHarness = adapterSubstituted
-        ? fallbackBinding?.harness
-        : (binding?.harness ?? fallbackBinding?.harness);
-      const wakeProvider = adapterSubstituted
-        ? fallbackBinding?.provider
-        : (binding?.provider ?? fallbackBinding?.provider);
-      // PR-LeakAudit-O1 follow-up — model fallback. Pre-fix this used
-      // only `binding?.model`, so ambient (no preset) spawns left
-      // metadata.model null on every agent.wake. Wiki §1.6 audit:
-      // 0/6 wake events had model in 01KQV4CC. Now matches the
-      // spawn-call path (line ~556) which already applied the fallback.
-      const wakeModel = adapterSubstituted
-        ? fallbackBinding?.model
-        : (binding?.model ?? fallbackBinding?.model);
       // PR-LeakAudit-O7 — capture the wake event's id so each tool.call
       // emitted during this spawn carries `parent_event_id = wakeId`.
       // Pre-fix 0/126 tool.call events had a parent backref in 01KQV4CC,
@@ -589,18 +627,10 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
         metadata: {
           deterministic: true,
           tool: 'dispatch-auto-wake@v1',
-          ...(wakeHarness ? { harness: wakeHarness } : {}),
-          ...(wakeProvider ? { provider: wakeProvider } : {}),
-          ...(wakeModel ? { model: wakeModel } : {}),
-          // PR-SubstitutionStamp (B option) — preserve the user's intended
-          // model when the adapter was substituted (e.g. gemini-sdk → claude-
-          // local because GEMINI_API_KEY missing). Studio actor-detail panel +
-          // OTel `gen_ai.request.model` use this to distinguish "what was
-          // configured" from "what actually ran". Pre-PR the binding's model
-          // was stamped as if the substituted adapter would honor it, which
-          // produced incoherent triples like
-          // (claude-code, anthropic, gemini-3.1-pro-preview) in 01KQWJT1.
-          ...(adapterSubstituted && intendedModel ? { intended_model: intendedModel } : {}),
+          ...(resolved.harness ? { harness: resolved.harness } : {}),
+          ...(resolved.provider ? { provider: resolved.provider } : {}),
+          ...(resolved.model ? { model: resolved.model } : {}),
+          ...(resolved.intendedModel ? { intended_model: resolved.intendedModel } : {}),
           ...(adapterSubstituted ? { adapter_substituted: true } : {}),
           // v0.5 PR-Inbox-Console — Tier 3 stamp. The first event of a spawn
           // carries the drained user.* ids so the inbox panel can fold this
@@ -767,10 +797,8 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
           // etc.) carried the wrong model. Post-PR these stamp the
           // substituted adapter's default — coherent with the wake/stop
           // stamping. Same pattern for harness + provider below.
-          model: adapterSubstituted
-            ? spawnBindingFallback?.model
-            : (binding?.model ?? spawnBindingFallback?.model),
-          effort: binding?.effort,
+          model: resolved.model,
+          effort: resolved.effort,
           // v0.5 PR-Inbox-Console — Tier 3 forward. Drained user.* event ids
           // attached to this spawn by the reducer; adapter env wires them
           // into CRUMB_CONSUMED_INTERVENE_IDS so every actor emission is
@@ -792,7 +820,7 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
           // (wake/stop/note/tool.call), so Studio's chip flickered when
           // the latest-event source alternated.
           ...(adapterSubstituted ? { adapterSubstituted: true } : {}),
-          ...(intendedModel ? { intendedModel } : {}),
+          ...(resolved.intendedModel ? { intendedModel: resolved.intendedModel } : {}),
           // PR-VideoFlow — researcher spawn carries the goal's video URL list
           // when present. Adapters inline the URLs into the prompt body so
           // the LLM has explicit access without depending on tool-use to
@@ -832,15 +860,16 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
             // the binding's model (e.g. researcher's tool.call streamed with
             // model=gemini-3.1-pro-preview even though Claude Code was the
             // actual subprocess). 01KQWJT1: 50+ tool.call events misstamped.
-            const toolCallHarness = adapterSubstituted
-              ? spawnBindingFallback?.harness
-              : (binding?.harness ?? spawnBindingFallback?.harness);
-            const toolCallProvider = adapterSubstituted
-              ? spawnBindingFallback?.provider
-              : (binding?.provider ?? spawnBindingFallback?.provider);
-            const toolCallModel = adapterSubstituted
-              ? spawnBindingFallback?.model
-              : (binding?.model ?? spawnBindingFallback?.model);
+            // PR-ResolveSpawnBinding-tool.call (2026-05-06) — additionally
+            // stamp adapter_substituted + intended_model. Pre-PR these landed
+            // on wake/stop but NOT on tool.call (despite the comment in
+            // _shared.ts:121 claiming all 4 dispatcher-emit paths carried
+            // them). When a verifier ran on a substituted adapter, the
+            // intermittent tool.call stream silently lost the substitution
+            // flag, causing Studio's NodeInspector chip to flicker on/off as
+            // the latest-event source alternated between wake (substituted=true)
+            // and tool.call (no flag). Stamping all 4 dispatcher-emit kinds
+            // identically — same shape as `agent.wake` above.
             void deps.writer
               .append({
                 session_id: deps.sessionId,
@@ -851,7 +880,7 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
                 // Studio waterfall pairs tool.call sub-bars to their owning
                 // span via this field; OTel export uses it as the GenAI
                 // parent-span attribute. wakeId comes from the await'd
-                // writer.append above (line ~414).
+                // writer.append above.
                 parent_event_id: wakeId,
                 data: {
                   tool_kind: evt.kind,
@@ -863,9 +892,11 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
                   visibility: 'private',
                   deterministic: true,
                   tool: 'stream-json-tap@v1',
-                  ...(toolCallHarness ? { harness: toolCallHarness } : {}),
-                  ...(toolCallProvider ? { provider: toolCallProvider } : {}),
-                  ...(toolCallModel ? { model: toolCallModel } : {}),
+                  ...(resolved.harness ? { harness: resolved.harness } : {}),
+                  ...(resolved.provider ? { provider: resolved.provider } : {}),
+                  ...(resolved.model ? { model: resolved.model } : {}),
+                  ...(resolved.intendedModel ? { intended_model: resolved.intendedModel } : {}),
+                  ...(adapterSubstituted ? { adapter_substituted: true } : {}),
                 },
               })
               .catch(() => {
@@ -881,12 +912,8 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
           // verifier (0/58) full blackout. Adding fallback closes ~97 events
           // worth of model stamping in one fix. (`model:` field above also
           // gets the same fallback — pre-fix CRUMB_MODEL env was always unset.)
-          provider: adapterSubstituted
-            ? spawnBindingFallback?.provider
-            : (binding?.provider ?? spawnBindingFallback?.provider),
-          harness: adapterSubstituted
-            ? spawnBindingFallback?.harness
-            : (binding?.harness ?? spawnBindingFallback?.harness),
+          provider: resolved.provider,
+          harness: resolved.harness,
           ...(builderProvider ? { builderProvider } : {}),
           ...(judgeInputPath ? { judgeInputPath } : {}),
           ...(plannerInputPath ? { plannerInputPath } : {}),
@@ -1058,38 +1085,22 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
       // for every actor regardless of which adapter shipped the spawn.
       // Without this, codex / gemini-local stop events landed without these
       // fields and the Detail tag pills + cross-provider banner went blank
-      // for non-claude actors. binding lookup matches the spawn-start path
-      // (line 121) so the values are identical to what auto-wake stamped.
-      const stopFallback = inferBindingFromAdapter(adapterId);
-      // PR-SubstitutionStamp — when adapter was substituted, prefer the
-      // actual adapter's fallback for harness/provider/model. Truth wins
-      // over binding intent on agent.stop because this event represents
-      // the spawn that actually ran.
-      const stopHarness = adapterSubstituted
-        ? stopFallback?.harness
-        : (binding?.harness ?? stopFallback?.harness);
-      const stopProvider = adapterSubstituted
-        ? stopFallback?.provider
-        : (binding?.provider ?? stopFallback?.provider);
-      if (stopHarness) stopMetadata.harness = stopHarness;
-      if (stopProvider) stopMetadata.provider = stopProvider;
-      // Prefer adapter-reported model (real model used) over declared model.
-      // usage.model already wins above when adapter knows; fall back to
-      // binding.model (when NOT substituted) or stopFallback's adapter
-      // default (always when substituted; covers ambient sessions too).
-      if (typeof stopMetadata.model !== 'string') {
-        const fallbackStopModel = adapterSubstituted
-          ? stopFallback?.model
-          : (binding?.model ?? stopFallback?.model);
-        if (fallbackStopModel) stopMetadata.model = fallbackStopModel;
+      // for non-claude actors. PR-ResolveSpawnBinding (2026-05-06) — uses the
+      // shared `resolved` tuple computed at spawn entry, identical to what
+      // wake/dispatch.spawn-note/tool.call already stamped.
+      if (resolved.harness) stopMetadata.harness = resolved.harness;
+      if (resolved.provider) stopMetadata.provider = resolved.provider;
+      // Prefer adapter-reported model (real model used) over the resolved
+      // tuple's model. usage.model is set above by adapter parsing; only
+      // fall back to resolved.model when the adapter didn't surface usage.
+      if (typeof stopMetadata.model !== 'string' && resolved.model) {
+        stopMetadata.model = resolved.model;
       }
       // PR-SubstitutionStamp — preserve the user's intended model so OTel
       // gen_ai.request.model + Studio actor-detail panel can distinguish
-      // configured vs actually-ran model. Pre-PR (binding.model stamped as
-      // metadata.model regardless of substitution) produced incoherent
-      // triples like (claude-code, anthropic, gemini-3.1-pro-preview).
+      // configured vs actually-ran model.
       if (adapterSubstituted) {
-        if (binding?.model) stopMetadata.intended_model = binding.model;
+        if (resolved.intendedModel) stopMetadata.intended_model = resolved.intendedModel;
         stopMetadata.adapter_substituted = true;
       }
       // v0.5 PR-Inbox-Console — Tier 3 stamp on agent.stop too so the inbox
