@@ -543,6 +543,41 @@ describe('dispatcher — G-C length bias firewall (verifier-only)', () => {
   });
 });
 
+describe('dispatcher — adapter.spawn() throw recovery (PR #258)', () => {
+  // Pre-PR: 4 throw paths in gemini-local + gemini-sdk would skip the
+  // post-spawn error event + agent.stop emit, leaving the session with
+  // only `dispatch.spawn note` + `agent.wake` and then silence forever
+  // (coordinator's IIFE .catch(fail) rejected the run promise).
+  // Post-PR: catch synthesizes SpawnResult{exitCode=-1, stderr=err.message}
+  // → existing post-spawn code emits kind=error + kind=agent.stop normally.
+  it('catches adapter.spawn throw, emits kind=error + agent.stop', async () => {
+    class ThrowingAdapter implements Adapter {
+      readonly id = 'mock';
+      async health(): Promise<{ ok: boolean }> {
+        return { ok: true };
+      }
+      async spawn(): Promise<SpawnResult> {
+        throw new Error('sandwich not found: /missing/path');
+      }
+    }
+    const adapter = new ThrowingAdapter();
+    const deps = await makeTimeoutDeps(adapter, 1000);
+    // Should NOT throw — dispatcher catches, synthesizes result, emits stop.
+    await dispatch({ ...spawnEffect, adapter: adapter.id }, deps);
+
+    const events = await readEvents(deps.transcriptPath);
+    const wake = events.find((e) => e.kind === 'agent.wake');
+    const error = events.find((e) => e.kind === 'error');
+    const stop = events.find((e) => e.kind === 'agent.stop');
+    expect(wake).toBeDefined();
+    expect(error).toBeDefined();
+    expect(error?.body).toContain('exited -1');
+    expect(stop).toBeDefined();
+    // Stop event should reflect the synthesized exit code.
+    expect(stop?.body).toContain('exit=-1');
+  });
+});
+
 describe('dispatcher per_spawn_timeout', () => {
   it('fast spawn completes without recording an error', async () => {
     const adapter = new FastAdapter();
