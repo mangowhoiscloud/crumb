@@ -819,6 +819,57 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
         ) {
           next.progress_ledger.adapter_override['builder'] = 'claude-local';
         }
+        // PR-CircuitOpenAutoRespawn (2026-05-07) — fire ONE respawn at the
+        // OPEN transition. Pre-PR after circuit OPEN the reducer set
+        // adapter_override but emitted no spawn — the next spawn trigger had
+        // to come from elsewhere (spec.update / user.intervene). In session
+        // 01KQYX8VPWXX7G5CZ2SYTFGJVK no such trigger arrived → wedge.
+        // We respawn the same actor on the new override adapter exactly
+        // ONCE per OPEN transition (cur.state !== 'OPEN' guard is the same
+        // condition that gates the override set above — both fire only on
+        // the CLOSED → OPEN edge, never on subsequent errors while OPEN).
+        // If the respawned actor errors again, circuit stays OPEN, override
+        // stays set, but no new respawn fires (the guard short-circuits) —
+        // existing FAIL handler / stuck_count then terminates the session.
+        const transitioningToOpen =
+          nextState === 'OPEN' &&
+          cur.state !== 'OPEN' &&
+          (actor === 'builder' ||
+            actor === 'verifier' ||
+            actor === 'planner-lead' ||
+            actor === 'researcher');
+        if (transitioningToOpen) {
+          effects.push({
+            type: 'append',
+            message: {
+              session_id: next.session_id,
+              from: 'system',
+              kind: 'audit',
+              parent_event_id: event.id,
+              body: `circuit_open_auto_respawn: ${actor} circuit OPENed (${failures} consecutive errors). Respawning once with adapter_override → ${next.progress_ledger.adapter_override[actor] ?? '(sentinel)'}.`,
+              data: {
+                event: 'circuit_open_auto_respawn',
+                actor,
+                consecutive_failures: failures,
+                override: next.progress_ledger.adapter_override[actor] ?? null,
+              },
+              metadata: {
+                deterministic: true,
+                tool: 'reducer-circuit-respawn@v1',
+                audit_violations: ['circuit_open_auto_respawn'],
+              },
+            },
+          });
+          next.progress_ledger.next_speaker = actor;
+          const respawnVideoRefs = videoRefsForSpawn(next, actor);
+          effects.push({
+            type: 'spawn',
+            actor,
+            adapter: pickAdapter(next, actor),
+            sandwich_appends: collectSandwichAppends(next, actor),
+            ...(respawnVideoRefs ? { video_refs: respawnVideoRefs } : {}),
+          });
+        }
       }
       next.progress_ledger.stuck_count += 1;
       if (next.progress_ledger.stuck_count >= STUCK_THRESHOLD) {
