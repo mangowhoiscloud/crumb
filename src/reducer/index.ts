@@ -1539,12 +1539,27 @@ function pickAdapter(
     // where state is restored mid-flight with circuit OPEN but no override.
     const eng = state.progress_ledger.circuit_breaker['builder'];
     if (eng?.state === 'OPEN') return 'claude-local';
-    return 'codex-local';
+    // PR-SentinelExtend (2026-05-07) — return FOLLOW_BINDING_ADAPTER instead
+    // of the concrete `'codex-local'` default so the dispatcher resolves
+    // against the user's binding (preset / .crumb/config.toml / --bind /
+    // ambient) without falsely flagging substitution. Pre-PR builder spawns
+    // with `[actors.builder] harness="claude-code"` config got silently
+    // swapped to codex-local with adapter_substituted=true, then failed
+    // hard on Codex prolite accounts (gpt-5.5-codex not allowed) — see
+    // session 01KQYX8VPWXX7G5CZ2SYTFGJVK incident report. The circuit-OPEN
+    // override above keeps the existing escalate-to-claude-local recovery
+    // path intact (still a real substitution, marked accordingly).
+    return FOLLOW_BINDING_ADAPTER;
   }
   if (actor === 'verifier') {
-    // bagelcode-cross-3way preset: verifier = gemini-cli (multimodal). Default codex if Gemini unavailable.
-    // Adapter override is the proper P0 path — preset-loader should populate this.
-    return 'claude-local';
+    // PR-SentinelExtend (2026-05-07) — same fix as builder. Pre-PR every
+    // verifier spawn forced `'claude-local'`, overriding `[actors.verifier]
+    // harness="gemini-cli"` (bagelcode-cross-3way preset's intended
+    // multimodal verifier). The dispatcher's substitution gate then swapped
+    // to claude-local with adapter_substituted=true → cross-provider
+    // self-bias mitigation defeated. Return sentinel; dispatcher resolves
+    // against binding.
+    return FOLLOW_BINDING_ADAPTER;
   }
   if (actor === 'researcher') {
     // PR-VideoFlow-Round3 (2026-05-05): two-stage routing — video extraction
@@ -1575,7 +1590,12 @@ function pickAdapter(
     }
     return FOLLOW_BINDING_ADAPTER;
   }
-  return 'claude-local';
+  // PR-SentinelExtend (2026-05-07) — catch-all (currently planner-lead /
+  // coordinator) also defers to binding. Pre-PR `'claude-local'` was
+  // returned, which the dispatcher would then swap against any non-claude
+  // planner-lead binding (e.g. preset.actors.planner-lead.harness='codex')
+  // — same silent-override pattern as builder/verifier above.
+  return FOLLOW_BINDING_ADAPTER;
 }
 
 /**
