@@ -40,19 +40,11 @@ export const TEST_MODELS = {
   mock: 'fixture-v1',
 } as const;
 
-export type TestModelKey = keyof typeof TEST_MODELS;
-
-export const TEST_PROVIDERS = {
-  anthropic: 'anthropic',
-  openai: 'openai',
-  google: 'google',
-  none: 'none',
-} as const;
-
-export const TEST_HARNESSES = {
-  claudeCode: 'claude-code',
-  codex: 'codex',
-  geminiCli: 'gemini-cli',
-  geminiSdk: 'gemini-sdk',
-  mock: 'mock',
-} as const;
+// Note: `TEST_PROVIDERS`, `TEST_HARNESSES`, and `TestModelKey` were
+// initially exported alongside `TEST_MODELS` for symmetry, but Tier 4's
+// 41-site refactor only consumed model literals — provider and harness
+// strings already had named tokens elsewhere (`Provider` / `Harness`
+// types, the `CROSS_PROVIDER` test fixture in anti-deception.test.ts).
+// Knip flagged the unused exports; per CLAUDE.md "no abstraction unless
+// 2+ call sites", we drop them. Reintroduce when a real consumer shows
+// up — same shape, different name doesn't matter at that point.
