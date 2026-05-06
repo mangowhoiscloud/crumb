@@ -16,10 +16,43 @@ export type Effect =
   | CancelSpawnEffect
   | QaCheckEffect;
 
+/**
+ * PR-ResearcherStage2Binding (2026-05-06) — sentinel value for
+ * `SpawnEffect.adapter` meaning "reducer has no opinion; defer to the
+ * dispatcher's binding resolution (preset.actors[actor].harness → ambient
+ * entry host → claude-local fallback)".
+ *
+ * Pre-fix the reducer returned a concrete default like 'claude-local' for
+ * researcher Stage 2 (text synthesis). The dispatcher's substitution gate
+ * then detected the mismatch against any non-claude binding (e.g.
+ * researcher=gemini-cli) and overrode the binding to 'claude-local' with
+ * `adapter_substituted=true`, even though there was no real substitution
+ * cause (no circuit-OPEN, no provider-disabled, no health failure) — the
+ * reducer just happened to return claude-local as a fallback. Studio's
+ * NodeInspector chip then showed the user's binding as "intended" and
+ * claude-local as "actual" for every Stage 2 spawn, despite the user
+ * explicitly asking for the binding.
+ *
+ * With the sentinel the reducer says "follow binding" and the dispatcher
+ * resolves it without flagging substitution. Real substitutions (circuit-
+ * OPEN, provider gate, health failure, video-Part forced gemini-sdk) still
+ * mark `adapter_substituted=true` because they emit a concrete adapter id,
+ * not the sentinel.
+ *
+ * Currently used only by `pickAdapter('researcher')` Stage 2; planner-lead/
+ * verifier/builder still emit concrete defaults to preserve existing
+ * circuit-OPEN semantics.
+ */
+export const FOLLOW_BINDING_ADAPTER = '@ambient';
+
 export interface SpawnEffect {
   type: 'spawn';
   actor: Actor;
-  /** Adapter id (e.g. 'claude-local', 'codex-local'). Resolved by adapter registry. */
+  /**
+   * Adapter id (e.g. 'claude-local', 'codex-local'). Resolved by adapter
+   * registry. Special-case: `FOLLOW_BINDING_ADAPTER` ('@ambient') signals
+   * "defer to dispatcher binding resolution" — see the const's docstring.
+   */
   adapter: string;
   /** Override the system prompt path, defaults to agents/<actor>.md */
   sandwich_path?: string;

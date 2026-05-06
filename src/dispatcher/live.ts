@@ -9,6 +9,7 @@ import { existsSync, createWriteStream, type WriteStream } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
 import type { Effect, SpawnEffect } from '../effects/types.js';
+import { FOLLOW_BINDING_ADAPTER } from '../effects/types.js';
 import type { Actor, Provider } from '../protocol/types.js';
 import type { TranscriptWriter } from '../transcript/writer.js';
 import type { AdapterRegistry, SpawnResult } from '../adapters/types.js';
@@ -194,21 +195,45 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
       //      enabled=false) — explicit disable.
       //   2. adapter health probe (gemini-sdk + GEMINI_API_KEY missing /
       //      codex-local + ~/.codex/auth.json missing / etc).
-      //   3. reducer-level `adapter_override` (circuit-OPEN → claude-local
-      //      swap, set in `src/reducer/index.ts` on builder circuit
-      //      transition).
+      //   3. reducer-level forced override (circuit-OPEN → claude-local swap,
+      //      set in `src/reducer/index.ts` on builder circuit transition;
+      //      gemini-sdk forced for researcher Stage 1 video Part construction).
       // For (1)+(2) the dispatcher swaps adapterId itself + sets the flag
-      // below. For (3) the reducer's pickAdapter already returned
-      // 'claude-local' as effect.adapter; we detect the intent mismatch by
+      // below. For (3) the reducer's pickAdapter returns a concrete adapter
+      // that differs from the binding; we detect the intent mismatch by
       // comparing effect.adapter to what the binding's harness would map to.
+      //
+      // PR-ResearcherStage2Binding (2026-05-06) — sentinel `@ambient` from
+      // pickAdapter('researcher') Stage 2 means "reducer has no opinion;
+      // follow binding". Resolves to binding's adapter (or claude-local if
+      // no binding) WITHOUT marking substitution. Pre-fix the reducer
+      // returned 'claude-local' which then triggered (3) for any non-claude
+      // researcher binding (e.g. researcher=gemini-cli) → silent override
+      // with adapter_substituted=true even though the user explicitly
+      // chose gemini-cli.
       const expectedAdapterFromBinding = binding ? HARNESS_TO_ADAPTER[binding.harness] : null;
-      let adapterId = expectedAdapterFromBinding ?? effect.adapter;
-      const intendedAdapterId = adapterId;
+      const reducerDeferredToBinding = effect.adapter === FOLLOW_BINDING_ADAPTER;
+      let adapterId: string;
+      let intendedAdapterId: string;
       let adapterSubstituted = false;
-      // (3) — reducer-level override path.
-      if (binding && expectedAdapterFromBinding && effect.adapter !== expectedAdapterFromBinding) {
-        adapterId = effect.adapter;
-        adapterSubstituted = true;
+      if (reducerDeferredToBinding) {
+        // Reducer signaled "follow binding". Resolve to binding's adapter or
+        // fall back to claude-local when no preset binding is active. Not a
+        // substitution — this is the intended path.
+        adapterId = expectedAdapterFromBinding ?? 'claude-local';
+        intendedAdapterId = adapterId;
+      } else {
+        adapterId = expectedAdapterFromBinding ?? effect.adapter;
+        intendedAdapterId = adapterId;
+        // (3) — reducer-level forced override path.
+        if (
+          binding &&
+          expectedAdapterFromBinding &&
+          effect.adapter !== expectedAdapterFromBinding
+        ) {
+          adapterId = effect.adapter;
+          adapterSubstituted = true;
+        }
       }
       // Provider-activation gate (.crumb/config.toml [providers.*]):
       // if binding's harness has been disabled by the user, substitute claude-local
