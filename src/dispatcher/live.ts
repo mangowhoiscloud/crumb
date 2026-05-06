@@ -622,7 +622,19 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
           // gets CRUMB_MODEL set. Pre-fix this was `binding?.model` only →
           // ambient subprocesses (researcher, verifier, ambient builder) had
           // CRUMB_MODEL undefined → emitted events with empty metadata.model.
-          model: binding?.model ?? spawnBindingFallback?.model,
+          //
+          // PR-SubstitutionStamp-spawnArgs (2026-05-06) — when adapter was
+          // substituted, pass the ACTUAL adapter's default model. Pre-PR
+          // even though wake/stop stamped the actual model (PR #253), the
+          // subprocess still received CRUMB_MODEL=binding.model via this
+          // arg → buildAdapterEnv → stampEnvMetadata, so every actor-emit
+          // event (step.research / step.judge / build / handoff.requested
+          // etc.) carried the wrong model. Post-PR these stamp the
+          // substituted adapter's default — coherent with the wake/stop
+          // stamping. Same pattern for harness + provider below.
+          model: adapterSubstituted
+            ? spawnBindingFallback?.model
+            : (binding?.model ?? spawnBindingFallback?.model),
           effort: binding?.effort,
           // v0.5 PR-Inbox-Console — Tier 3 forward. Drained user.* event ids
           // attached to this spawn by the reducer; adapter env wires them
@@ -725,8 +737,12 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
           // verifier (0/58) full blackout. Adding fallback closes ~97 events
           // worth of model stamping in one fix. (`model:` field above also
           // gets the same fallback — pre-fix CRUMB_MODEL env was always unset.)
-          provider: binding?.provider ?? spawnBindingFallback?.provider,
-          harness: binding?.harness ?? spawnBindingFallback?.harness,
+          provider: adapterSubstituted
+            ? spawnBindingFallback?.provider
+            : (binding?.provider ?? spawnBindingFallback?.provider),
+          harness: adapterSubstituted
+            ? spawnBindingFallback?.harness
+            : (binding?.harness ?? spawnBindingFallback?.harness),
           ...(builderProvider ? { builderProvider } : {}),
           ...(judgeInputPath ? { judgeInputPath } : {}),
           ...(plannerInputPath ? { plannerInputPath } : {}),

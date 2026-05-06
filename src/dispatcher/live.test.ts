@@ -391,6 +391,45 @@ describe('dispatcher usage forwarding', () => {
     expect(stop?.metadata?.adapter_substituted).toBe(true);
   });
 
+  // PR-SubstitutionStamp-spawnArgs (2026-05-06) — same flag also rewires the
+  // SpawnRequest harness/provider/model so the subprocess's CRUMB_* env vars
+  // reflect the actual adapter (not binding intent). Pre-PR wake/stop were
+  // correct (PR #253) but actor-emit events (step.research / step.judge etc)
+  // got binding.model stamped via subprocess's stampEnvMetadata.
+  it('passes substituted adapter values to adapter.spawn() so subprocess env reflects actual run', async () => {
+    let captured: SpawnRequest | null = null;
+    class CaptureAdapter implements Adapter {
+      readonly id = 'claude-local';
+      async health(): Promise<{ ok: boolean }> {
+        return { ok: true };
+      }
+      async spawn(req: SpawnRequest): Promise<SpawnResult> {
+        captured = req;
+        return { exitCode: 0, stdout: '', stderr: '', durationMs: 5 };
+      }
+    }
+    const adapter = new CaptureAdapter();
+    const deps = await makeTimeoutDeps(adapter, 1000);
+    deps.preset = {
+      actors: {
+        builder: {
+          harness: 'codex',
+          provider: 'openai',
+          model: 'gpt-5.5-codex',
+          sandwich: 'agents/builder.md',
+        },
+      },
+    } as unknown as typeof deps.preset;
+    await dispatch({ ...spawnEffect, adapter: 'claude-local' }, deps);
+
+    expect(captured).not.toBeNull();
+    // The CRUMB_* env vars come from these SpawnRequest fields. Post-PR they
+    // reflect the substituted adapter (claude-local) not binding intent.
+    expect(captured!.harness).toBe('claude-code');
+    expect(captured!.provider).toBe('anthropic');
+    expect(captured!.model).toBe('claude-sonnet-4-6');
+  });
+
   // PR-LeakAudit-O7 — pre-fix `tool.call` events lacked `parent_event_id`,
   // breaking Studio waterfall sub-bar pairing + OTel parent-span attr.
   // 0/126 tool.call events had a backref in 01KQV4CC.
