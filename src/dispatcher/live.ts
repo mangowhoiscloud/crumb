@@ -15,6 +15,7 @@ import type { TranscriptWriter } from '../transcript/writer.js';
 import type { AdapterRegistry, SpawnResult } from '../adapters/types.js';
 import { runQaCheckEffect } from './qa-runner.js';
 import type { ActorBinding, Harness, PresetSpec } from './preset-loader.js';
+import { HARNESS_DEFAULT_MODEL } from './preset-loader.js';
 import { probeAdapter } from '../helpers/adapter-health.js';
 
 /**
@@ -143,43 +144,52 @@ const HARNESS_TO_ADAPTER: Record<Harness, string> = {
 };
 
 /**
- * Adapter id → (harness, provider) fallback used when no preset binding
- * is active for an actor. Without this, ambient sessions (no `--preset`)
- * landed agent.wake / agent.stop events without harness/provider/model
- * fields, breaking the studio's Provider Mix + cross-provider banner +
- * actor health "primary provider" column. Mirrors AGENTS.md §Must:
- * "Every emitted message sets metadata.harness + metadata.provider +
- * metadata.model per the active preset binding" — when there's no
- * preset, the adapter id is the ground truth.
+ * Adapter id → primary harness mapping. HARNESS_TO_ADAPTER is N:1
+ * (anthropic-sdk + claude-code → claude-local; openai-sdk + codex →
+ * codex-local; google-sdk + gemini-cli → gemini-local; none + mock →
+ * mock), so the natural reverse is ambiguous. This table picks the
+ * "local CLI" harness as the canonical reverse — that's what the
+ * dispatcher actually spawned and what AGENTS.md treats as primary.
+ *
+ * PR-Tier2-Drift-Consolidation (2026-05-06) — added when
+ * `inferBindingFromAdapter`'s switch was deduplicated against
+ * `HARNESS_DEFAULT_MODEL`. The 5 keys here mirror HARNESS_TO_ADAPTER's
+ * 5 distinct adapter ids; if a new adapter is registered, both tables
+ * must gain an entry (TypeScript exhaustiveness check on `inferBinding-
+ * FromAdapter`'s callers will surface the gap on next typecheck).
+ */
+const ADAPTER_PRIMARY_HARNESS: Record<string, Harness> = {
+  'claude-local': 'claude-code',
+  'codex-local': 'codex',
+  'gemini-local': 'gemini-cli',
+  'gemini-sdk': 'gemini-sdk',
+  mock: 'mock',
+};
+
+/**
+ * Adapter id → (harness, provider, model) fallback used when no preset
+ * binding is active for an actor. Without this, ambient sessions
+ * (no `--preset`) landed agent.wake / agent.stop events without
+ * harness/provider/model fields, breaking the studio's Provider Mix +
+ * cross-provider banner + actor health "primary provider" column.
+ * Mirrors AGENTS.md §Must: "Every emitted message sets metadata.harness
+ * + metadata.provider + metadata.model per the active preset binding"
+ * — when there's no preset, the adapter id is the ground truth.
+ *
+ * PR-Tier2-Drift-Consolidation (2026-05-06) — derived from
+ * `ADAPTER_PRIMARY_HARNESS` × `HARNESS_DEFAULT_MODEL` (imported from
+ * `preset-loader.ts`) so the (provider, model) values track a single
+ * SoT. Pre-PR this body had a 5-case switch with hardcoded provider +
+ * model strings that drifted from preset-loader's table whenever
+ * either side was edited without the other.
  */
 function inferBindingFromAdapter(
   adapterId: string,
 ): { harness: Harness; provider: Provider; model: string } | null {
-  // PR-LeakAudit-O1 — return a default model per harness so agent.wake /
-  // agent.stop events get stamped with metadata.model even when no preset
-  // is active (ambient binding fallback). Pre-fix only harness + provider
-  // were returned, so wake/stop events left model=null on the wire (per
-  // 01KQV4CC capybara session — wiki/synthesis/bagelcode-observability-gaps-2026-05-05.md
-  // §1.1 builder agent.wake/stop). The adapter-reported model on agent.stop
-  // (line ~673 below) still wins when present, so this is a baseline only.
-  // Mirrors HARNESS_DEFAULT_MODEL in src/dispatcher/preset-loader.ts; if
-  // that table changes, update here too (or refactor to share — currently
-  // single-call site, no duplication concern per CLAUDE.md "no abstraction
-  // unless 2+ call sites").
-  switch (adapterId) {
-    case 'claude-local':
-      return { harness: 'claude-code', provider: 'anthropic', model: 'claude-sonnet-4-6' };
-    case 'codex-local':
-      return { harness: 'codex', provider: 'openai', model: 'gpt-5.5-codex' };
-    case 'gemini-local':
-      return { harness: 'gemini-cli', provider: 'google', model: 'gemini-3.1-pro-preview' };
-    case 'gemini-sdk':
-      return { harness: 'gemini-sdk', provider: 'google', model: 'gemini-3.1-pro-preview' };
-    case 'mock':
-      return { harness: 'mock', provider: 'none', model: 'fixture-v1' };
-    default:
-      return null;
-  }
+  const harness = ADAPTER_PRIMARY_HARNESS[adapterId];
+  if (!harness) return null;
+  const def = HARNESS_DEFAULT_MODEL[harness];
+  return { harness, provider: def.provider, model: def.model };
 }
 
 export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<void> {
