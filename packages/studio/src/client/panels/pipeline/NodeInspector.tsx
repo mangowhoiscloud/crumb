@@ -24,7 +24,8 @@ const ACTOR_DESCRIPTIONS: Record<string, string> = {
   builder: 'Phaser 3.80 multi-file PWA implementer. Emits artifact.created + build.',
   verifier: 'CourtEval (Grader → Critic → Defender → Re-grader). Reads qa.result for D2/D6.',
   validator: 'Anti-deception schema enforcement. D2/D6 forced to 0 on inconsistent verdicts.',
-  system: 'Rule-based dispatcher: spawn / qa.result (deterministic D2/D6 ground truth) / done(budget). Never an LLM-driven actor — emissions reproducible from the same transcript.',
+  system:
+    'Rule-based dispatcher: spawn / qa.result (deterministic D2/D6 ground truth) / done(budget). Never an LLM-driven actor — emissions reproducible from the same transcript.',
   done: 'Terminal milestone — `kind=done` event lands here once validator audits clean.',
 };
 
@@ -37,7 +38,6 @@ interface ActorTotals {
   latency_ms_total?: number;
   events?: number;
 }
-
 
 export function NodeInspector() {
   const actor = useSelectedNodeActor();
@@ -52,6 +52,13 @@ export function NodeInspector() {
   const totals = actor ? perActor?.[actor] : undefined;
 
   // Latest binding (harness × provider × model) emitted by this actor.
+  // PR-SubstitutionStamp UI (2026-05-06) — also surfaces intended_model +
+  // adapter_substituted so the operator can tell when "model=X" is the
+  // actual run vs the binding's configured intent (e.g. gemini-3.1-pro-preview
+  // intended but claude-sonnet-4-6 actually ran because gemini-sdk health
+  // probe failed). Pre-PR Studio rendered binding.model unconditionally,
+  // producing incoherent triples like (claude-code, anthropic,
+  // gemini-3.1-pro-preview) observed in 01KQWJT1.
   const binding = useMemo(() => {
     if (!actor) return null;
     for (let i = stream.events.length - 1; i >= 0; i--) {
@@ -61,6 +68,8 @@ export function NodeInspector() {
         harness?: string;
         provider?: string;
         model?: string;
+        intended_model?: string;
+        adapter_substituted?: boolean;
         adapter_session_id?: string;
         cache_carry_over?: boolean;
         cross_provider?: boolean;
@@ -89,7 +98,8 @@ export function NodeInspector() {
 
   // agent.wake → agent.stop spans for this actor (latest 5).
   const spans = useMemo(() => {
-    if (!actor) return [] as Array<{ wakeTs: string; stopTs: string | null; durationMs: number | null }>;
+    if (!actor)
+      return [] as Array<{ wakeTs: string; stopTs: string | null; durationMs: number | null }>;
     const out: Array<{ wakeTs: string; stopTs: string | null; durationMs: number | null }> = [];
     let openWake: TranscriptEvent | null = null;
     for (const e of stream.events) {
@@ -179,26 +189,58 @@ export function NodeInspector() {
 
       <Section title="Binding (latest)">
         {binding ? (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: 4,
-              fontSize: 11,
-              fontFamily: 'var(--font-mono)',
-            }}
-          >
-            <KV k="harness" v={binding.harness ?? '—'} />
-            <KV k="provider" v={binding.provider ?? '—'} />
-            <KV k="model" v={binding.model ?? '—'} />
-            <KV k="cross-provider" v={binding.cross_provider ? 'yes' : 'no'} />
-            {binding.adapter_session_id && (
-              <KV k="adapter session" v={binding.adapter_session_id.slice(0, 10) + '…'} />
+          <>
+            {binding.adapter_substituted && (
+              <div
+                title={
+                  binding.intended_model
+                    ? `Configured model was ${binding.intended_model}; the dispatcher swapped to a fallback adapter (provider disabled / health probe failed / circuit-OPEN). model below = adapter that ACTUALLY ran.`
+                    : 'Adapter was substituted by the dispatcher — model below reflects the actual run, not the configured binding.'
+                }
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '3px 8px',
+                  marginBottom: 8,
+                  fontSize: 10,
+                  fontFamily: 'var(--font-mono)',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.4px',
+                  color: 'var(--audit-fg)',
+                  background: 'color-mix(in oklab, var(--audit-fg) 12%, transparent)',
+                  border: '1px solid var(--audit-fg)',
+                  borderRadius: 'var(--r-pill)',
+                }}
+              >
+                <span aria-hidden="true">⚠</span>
+                <span>adapter substituted</span>
+              </div>
             )}
-            {binding.cache_carry_over !== undefined && (
-              <KV k="cache carry-over" v={binding.cache_carry_over ? 'yes' : 'no'} />
-            )}
-          </div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: 4,
+                fontSize: 11,
+                fontFamily: 'var(--font-mono)',
+              }}
+            >
+              <KV k="harness" v={binding.harness ?? '—'} />
+              <KV k="provider" v={binding.provider ?? '—'} />
+              <KV k="model" v={binding.model ?? '—'} />
+              <KV k="cross-provider" v={binding.cross_provider ? 'yes' : 'no'} />
+              {binding.intended_model && binding.intended_model !== binding.model && (
+                <KV k="intended model" v={binding.intended_model} />
+              )}
+              {binding.adapter_session_id && (
+                <KV k="adapter session" v={binding.adapter_session_id.slice(0, 10) + '…'} />
+              )}
+              {binding.cache_carry_over !== undefined && (
+                <KV k="cache carry-over" v={binding.cache_carry_over ? 'yes' : 'no'} />
+              )}
+            </div>
+          </>
         ) : (
           <div style={{ fontSize: 11, color: 'var(--ink-tertiary)' }}>
             no binding metadata yet — harness × provider × model arrives with the actor's first
@@ -441,13 +483,7 @@ function truncate(s: string, n: number): string {
  * expand. Reading the system prompt is a frequent debug move so it's
  * the second card under Identity.
  */
-function SandwichWidget({
-  sessionId,
-  actor,
-}: {
-  sessionId: string | null;
-  actor: string;
-}) {
+function SandwichWidget({ sessionId, actor }: { sessionId: string | null; actor: string }) {
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -510,9 +546,7 @@ function SandwichWidget({
         <span aria-hidden style={{ color: 'var(--ink-tertiary)' }}>
           {open ? '▾' : '▸'}
         </span>
-        <span>
-          {open ? 'hide' : 'view'} sandwich.assembled.md
-        </span>
+        <span>{open ? 'hide' : 'view'} sandwich.assembled.md</span>
         <span style={{ flex: 1 }} />
         {loading && <span style={{ color: 'var(--ink-tertiary)', fontSize: 10 }}>loading…</span>}
       </button>
