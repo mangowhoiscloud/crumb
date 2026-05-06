@@ -392,11 +392,26 @@ export function parseCodexStreamUsage(stdout: string): {
         (typeof c.prompt_tokens === 'number' && c.prompt_tokens) ||
         (typeof c.prompt_token_count === 'number' && c.prompt_token_count) ||
         (typeof c.tokens_in === 'number' && c.tokens_in);
-      const tOut =
+      // PR-TokenObservability-G3 (2026-05-07) — codex `turn.completed.usage`
+      // emits `output_tokens` AND `reasoning_output_tokens` separately for
+      // codex-tuned thinking models (gpt-5.5-codex, gpt-5-codex). Pre-fix
+      // we read only `output_tokens`, dropping the reasoning portion —
+      // substantial undercount for high-effort runs (reasoning often
+      // exceeds final output by 3-10×). Sum both when both present;
+      // otherwise fall back to the existing single-source order.
+      const baseOut =
         (typeof c.output_tokens === 'number' && c.output_tokens) ||
         (typeof c.completion_tokens === 'number' && c.completion_tokens) ||
         (typeof c.candidates_token_count === 'number' && c.candidates_token_count) ||
         (typeof c.tokens_out === 'number' && c.tokens_out);
+      const reasoningOut =
+        typeof c.reasoning_output_tokens === 'number' ? c.reasoning_output_tokens : 0;
+      const tOut =
+        typeof baseOut === 'number'
+          ? baseOut + reasoningOut
+          : reasoningOut > 0
+            ? reasoningOut
+            : false;
       const cached =
         (typeof c.cached_input_tokens === 'number' && c.cached_input_tokens) ||
         (typeof c.cached_content_token_count === 'number' && c.cached_content_token_count) ||

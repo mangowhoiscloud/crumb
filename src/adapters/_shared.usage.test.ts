@@ -146,4 +146,30 @@ describe('parseCodexStreamUsage', () => {
     const stdout = `{"event":"task_complete","extra_metadata":{"foo":"bar"}}`;
     expect(parseCodexStreamUsage(stdout)).toBeNull();
   });
+
+  // PR-TokenObservability-G3 (2026-05-07) — codex `turn.completed.usage` emits
+  // `output_tokens` AND `reasoning_output_tokens` separately for codex-tuned
+  // thinking models. Pre-PR we read only output_tokens, dropping the
+  // reasoning portion (substantial undercount on high-effort runs).
+  it('G3: sums output_tokens + reasoning_output_tokens for codex-tuned thinking models', () => {
+    const stdout = `{"type":"turn.completed","usage":{"input_tokens":29678,"cached_input_tokens":3456,"output_tokens":17,"reasoning_output_tokens":10}}`;
+    const usage = parseCodexStreamUsage(stdout);
+    expect(usage).not.toBeNull();
+    expect(usage?.tokens_in).toBe(29678);
+    // 17 (final) + 10 (thinking) = 27 — pre-PR this returned just 17.
+    expect(usage?.tokens_out).toBe(27);
+    expect(usage?.cache_read).toBe(3456);
+  });
+
+  it('G3: reasoning_output_tokens absent → falls back to bare output_tokens (legacy non-thinking models)', () => {
+    const stdout = `{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":42}}`;
+    const usage = parseCodexStreamUsage(stdout);
+    expect(usage?.tokens_out).toBe(42);
+  });
+
+  it('G3: only reasoning_output_tokens present (theoretical edge) → counts as tokens_out', () => {
+    const stdout = `{"type":"turn.completed","usage":{"input_tokens":50,"reasoning_output_tokens":20}}`;
+    const usage = parseCodexStreamUsage(stdout);
+    expect(usage?.tokens_out).toBe(20);
+  });
 });
