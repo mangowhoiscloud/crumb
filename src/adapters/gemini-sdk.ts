@@ -62,8 +62,17 @@ import type { Adapter, SpawnRequest, SpawnResult } from './types.js';
 import { TranscriptWriter } from '../transcript/writer.js';
 import { readAll } from '../transcript/reader.js';
 import type { Message } from '../protocol/types.js';
+import { HARNESS_DEFAULT_MODEL } from '../dispatcher/preset-loader.js';
 
-const DEFAULT_MODEL = 'gemini-3.1-pro-preview';
+/**
+ * Adapter identity. Pre-PR-Tier3 (2026-05-06) the harness/provider/model
+ * triple was hardcoded across 4 sites in this file. Now sourced from
+ * HARNESS_DEFAULT_MODEL['gemini-sdk'] so a future model bump (Gemini 3.1
+ * → 3.2) propagates through preset-loader's SoT.
+ */
+const HARNESS = 'gemini-sdk' as const;
+const DEFAULT_MODEL = HARNESS_DEFAULT_MODEL[HARNESS].model;
+const PROVIDER = HARNESS_DEFAULT_MODEL[HARNESS].provider;
 const PROMPT_VERSION = 'v0.5-researcher@v2';
 
 const RETRY_MAX_ATTEMPTS = 4;
@@ -268,7 +277,7 @@ export class GeminiSdkAdapter implements Adapter {
       from: req.actor,
       kind: 'agent.wake',
       body: `${req.actor} starting (gemini-sdk video Part construction)`,
-      metadata: { harness: 'gemini-sdk', provider: 'google', model: req.model ?? DEFAULT_MODEL },
+      metadata: { harness: HARNESS, provider: PROVIDER, model: req.model ?? DEFAULT_MODEL },
     });
 
     if (!existsSync(req.sandwichPath)) {
@@ -409,8 +418,8 @@ export class GeminiSdkAdapter implements Adapter {
             mechanics_out_of_envelope: parsed.mechanics_out_of_envelope ?? [],
           },
           metadata: {
-            harness: 'gemini-sdk',
-            provider: 'google',
+            harness: HARNESS,
+            provider: PROVIDER,
             model,
             deterministic: false,
             evidence_kind: 'video',

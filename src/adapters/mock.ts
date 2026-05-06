@@ -9,6 +9,19 @@ import { ulid } from 'ulid';
 import type { Actor } from '../protocol/types.js';
 import { TranscriptWriter, getTranscriptWriter } from '../transcript/writer.js';
 import type { Adapter, SpawnRequest, SpawnResult } from './types.js';
+import { HARNESS_DEFAULT_MODEL } from '../dispatcher/preset-loader.js';
+
+/**
+ * Adapter identity. PR-Tier3 (2026-05-06) — sourced from the shared
+ * HARNESS_DEFAULT_MODEL SoT so the mock fixture model id ('fixture-v1'
+ * or future bumps) tracks one place. Pre-PR the triple was repeated at
+ * 2 emit sites in this file.
+ */
+const MOCK_BINDING = {
+  harness: 'mock' as const,
+  provider: HARNESS_DEFAULT_MODEL.mock.provider,
+  model: HARNESS_DEFAULT_MODEL.mock.model,
+};
 
 export class MockAdapter implements Adapter {
   readonly id = 'mock';
@@ -154,11 +167,7 @@ async function writeBuilderSequence(
       loc_own_code: 5234,
       ac_addressed: ['AC-1', 'AC-2', 'AC-3'],
     },
-    metadata: {
-      harness: 'mock',
-      provider: 'none',
-      model: 'fixture-v1',
-    },
+    metadata: { ...MOCK_BINDING },
   });
   await writer.append({
     session_id: req.sessionId,
