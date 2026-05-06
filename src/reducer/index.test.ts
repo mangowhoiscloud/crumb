@@ -476,6 +476,65 @@ describe('reducer', () => {
     expect(state.progress_ledger.adapter_override['builder']).toBe('claude-local');
   });
 
+  it('PR-CircuitOpenAutoRespawn: 3rd builder error fires audit + auto-respawn(builder) effect with override adapter', () => {
+    // Closes the wedge gap from session 01KQYX8VPWXX7G5CZ2SYTFGJVK.
+    // Pre-PR after circuit OPEN the reducer set adapter_override but emitted
+    // no spawn — wedge until external trigger (spec.update / user.intervene).
+    let state = initialState('sess-test');
+    let lastEffects: Effect[] = [];
+    for (let i = 0; i < 3; i++) {
+      const err = fixed({
+        id: `01H0000000000000000000A${i}A`,
+        from: 'builder',
+        kind: 'error',
+      });
+      const r = reduce(state, err);
+      state = r.state;
+      lastEffects = r.effects;
+    }
+    expect(state.progress_ledger.circuit_breaker['builder']?.state).toBe('OPEN');
+    expect(state.progress_ledger.adapter_override['builder']).toBe('claude-local');
+    // 3rd error (the OPEN transition) fires BOTH:
+    //   - kind=audit body=circuit_open_auto_respawn (observability)
+    //   - spawn(builder, adapter=claude-local via override) (recovery)
+    const audit = lastEffects.find(
+      (e) =>
+        e.type === 'append' &&
+        e.message.kind === 'audit' &&
+        /circuit_open_auto_respawn/.test(e.message.body ?? ''),
+    );
+    expect(audit, 'circuit_open_auto_respawn audit not emitted').toBeDefined();
+    const respawn = lastEffects.find(
+      (e) => e.type === 'spawn' && (e as { actor: string }).actor === 'builder',
+    );
+    expect(respawn, 'auto-respawn(builder) not emitted').toBeDefined();
+    expect((respawn as { adapter: string }).adapter).toBe('claude-local');
+  });
+
+  it('PR-CircuitOpenAutoRespawn: 4th builder error (already OPEN) does NOT fire another respawn', () => {
+    // Idempotency guard — the auto-respawn fires ONLY on the CLOSED → OPEN
+    // edge, not on subsequent errors while OPEN. Otherwise an actor that
+    // keeps failing under the override adapter would loop forever.
+    let state = initialState('sess-test');
+    for (let i = 0; i < 3; i++) {
+      const err = fixed({
+        id: `01H0000000000000000000B${i}A`,
+        from: 'builder',
+        kind: 'error',
+      });
+      state = reduce(state, err).state;
+    }
+    // 4th error while already OPEN
+    const r4 = reduce(
+      state,
+      fixed({ id: '01H0000000000000000000B4A', from: 'builder', kind: 'error' }),
+    );
+    const respawn = r4.effects.find(
+      (e) => e.type === 'spawn' && (e as { actor: string }).actor === 'builder',
+    );
+    expect(respawn, '4th-error respawn should NOT fire (already OPEN)').toBeUndefined();
+  });
+
   it('PR-Prune-3: builder error after circuit already OPEN does NOT re-set adapter_override', () => {
     // Guards against accidentally clobbering a user-set override during a
     // sustained outage. We only set it on the CLOSED→OPEN transition.
