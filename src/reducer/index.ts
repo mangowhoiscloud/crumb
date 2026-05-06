@@ -12,6 +12,7 @@ import type { Actor, Message, Scores, Verdict } from '../protocol/types.js';
 import type { CrumbState } from '../state/types.js';
 import { isGenreProfile, isPersistenceProfile } from '../state/types.js';
 import type { Effect } from '../effects/types.js';
+import { FOLLOW_BINDING_ADAPTER } from '../effects/types.js';
 import { checkAntiDeception } from '../validator/anti-deception.js';
 import { buildAskResponseDraft } from '../helpers/ask-formatter.js';
 import { ACPredicateSchema, ControlsSchema } from '../protocol/zod/index.js';
@@ -1386,31 +1387,31 @@ function pickAdapter(
   if (actor === 'researcher') {
     // PR-VideoFlow-Round3 (2026-05-05): two-stage routing — video extraction
     // and text synthesis are BOTH required when video_refs are present, not
-    // either-or. Pre-fix the SDK-only branch shipped step.research.video
-    // events but emitted an empty step.research synthesis (reference_games
-    // = [] / design_lessons = []), so the planner Phase B saw no
-    // named-game lock-in / wiki citations / 3-lessons. User report:
-    // "리서처가 영상 추출만 하고 끝남 — text 리서치도 함께해야".
+    // either-or.
     //
     // Stage 1 (video-extraction, gemini-sdk forced): video_refs present +
     //   zero step.research.video events emitted yet → SDK adapter. Writes
     //   step.research.video × N + handoff.requested(to=researcher). The
     //   SDK is the ONLY honest path for YouTube Part construction so this
-    //   leg ignores user binding (gemini-cli has no video pipeline).
-    // Stage 2 (text-synthesis, ambient default): video_refs present BUT
+    //   leg ignores user binding (gemini-cli has no video pipeline) — the
+    //   substitution stamp is correct here: user intended their binding,
+    //   actual ran on gemini-sdk for video grounding.
+    //
+    // Stage 2 (text-synthesis, follow binding): video_refs present BUT
     //   video evidence already captured (research_video_evidence_ids
-    //   .length > 0), OR no video_refs at all. The reducer returns
-    //   'claude-local' as the default fallback adapter id — the dispatcher
-    //   then applies the user's binding override (preset.actors.researcher
-    //   .harness OR `--bind researcher=...` CLI flag OR
-    //   `.crumb/config.toml`). When the user has NOT bound researcher
-    //   explicitly, ambient resolves to the entry host (typically
-    //   claude-code → claude-local). User report: "claude-local 강제하지
-    //   말고 유저 binding 따라가게".
+    //   .length > 0), OR no video_refs at all. PR-ResearcherStage2Binding
+    //   (2026-05-06) — return FOLLOW_BINDING_ADAPTER instead of a concrete
+    //   default. Pre-fix the reducer returned 'claude-local' which the
+    //   dispatcher's substitution gate then overrode against any non-claude
+    //   binding (e.g. researcher=gemini-cli got swapped to claude-local
+    //   with adapter_substituted=true), silently ignoring user intent.
+    //   The sentinel lets the dispatcher resolve to binding (preset /
+    //   .crumb/config.toml / --bind / ambient) without falsely flagging
+    //   substitution.
     if (state.goal_has_video_refs && state.research_video_evidence_ids.length === 0) {
       return 'gemini-sdk';
     }
-    return 'claude-local';
+    return FOLLOW_BINDING_ADAPTER;
   }
   return 'claude-local';
 }

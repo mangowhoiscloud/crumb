@@ -33,6 +33,17 @@ export function resetAdapterHealthCache(): void {
 }
 
 /**
+ * Test-only — prime the cache with a fixed health verdict so a probe call
+ * for `adapterId` returns the seeded value without spawning the underlying
+ * binary. Lets dispatcher tests pin gemini-local / codex-local / etc. to
+ * healthy in CI environments where those binaries are not installed,
+ * without needing to mock the entire `probeAdapter` import.
+ */
+export function primeAdapterHealthCacheForTest(adapterId: string, health: AdapterHealth): void {
+  cache.set(adapterId, health);
+}
+
+/**
  * Probe an adapter. Cached per adapter id for the lifetime of the process.
  * Always resolves — never throws. Mock/SDK adapters return healthy without
  * touching the filesystem.

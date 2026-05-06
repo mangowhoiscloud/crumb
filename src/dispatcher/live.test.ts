@@ -35,6 +35,11 @@ import {
   type SpawnResult,
 } from '../adapters/types.js';
 import type { Effect } from '../effects/types.js';
+import { FOLLOW_BINDING_ADAPTER } from '../effects/types.js';
+import {
+  primeAdapterHealthCacheForTest,
+  resetAdapterHealthCache,
+} from '../helpers/adapter-health.js';
 import type { Message } from '../protocol/types.js';
 
 class CaptureAdapter implements Adapter {
@@ -389,6 +394,91 @@ describe('dispatcher usage forwarding', () => {
     expect(stop?.metadata?.intended_model).toBe('gpt-5.5-codex');
     expect(wake?.metadata?.adapter_substituted).toBe(true);
     expect(stop?.metadata?.adapter_substituted).toBe(true);
+  });
+
+  // PR-ResearcherStage2Binding (2026-05-06) — `@ambient` sentinel from
+  // pickAdapter('researcher') Stage 2 means "follow binding". Dispatcher
+  // resolves to binding's adapter WITHOUT marking substitution. Pre-fix the
+  // reducer returned 'claude-local' which the substitution gate then swapped
+  // against any non-claude binding (e.g. researcher=gemini-cli was overridden
+  // to claude-local with adapter_substituted=true), silently ignoring user
+  // intent.
+  it('PR-ResearcherStage2Binding: @ambient sentinel + binding=gemini-cli → resolves to gemini-local without flagging substitution', async () => {
+    let captured: SpawnRequest | null = null;
+    class GeminiCaptureAdapter implements Adapter {
+      readonly id = 'gemini-local';
+      async health(): Promise<{ ok: boolean }> {
+        return { ok: true };
+      }
+      async spawn(req: SpawnRequest): Promise<SpawnResult> {
+        captured = req;
+        return { exitCode: 0, stdout: '', stderr: '', durationMs: 5 };
+      }
+    }
+    const adapter = new GeminiCaptureAdapter();
+    // Pin gemini-local to healthy so dispatcher's pre-spawn probe doesn't
+    // spawn `gemini --version` (CI may not have the binary; an unhealthy
+    // probe would substitute claude-local + adapter_substituted=true and
+    // mask the behavior under test).
+    resetAdapterHealthCache();
+    primeAdapterHealthCacheForTest('gemini-local', { healthy: true, reason: 'test-fixture' });
+    const deps = await makeTimeoutDeps(adapter, 1000);
+    deps.preset = {
+      actors: {
+        researcher: {
+          harness: 'gemini-cli',
+          provider: 'google',
+          model: 'gemini-3.1-pro-preview',
+          sandwich: 'agents/researcher.md',
+        },
+      },
+    } as unknown as typeof deps.preset;
+    // Provide a researcher sandwich so assembleSandwich doesn't fail.
+    await writeFile(resolve(deps.repoRoot, 'agents', 'researcher.md'), '# stub researcher\n');
+    await dispatch({ type: 'spawn', actor: 'researcher', adapter: FOLLOW_BINDING_ADAPTER }, deps);
+
+    const events = await readEvents(deps.transcriptPath);
+    const wake = events.find((e) => e.kind === 'agent.wake');
+    const stop = events.find((e) => e.kind === 'agent.stop');
+    // Resolves to binding's adapter, NOT claude-local.
+    expect(wake?.metadata?.harness).toBe('gemini-cli');
+    expect(wake?.metadata?.provider).toBe('google');
+    expect(wake?.metadata?.model).toBe('gemini-3.1-pro-preview');
+    expect(stop?.metadata?.harness).toBe('gemini-cli');
+    // NOT a substitution — sentinel resolution is the intended path.
+    expect(wake?.metadata?.adapter_substituted).toBeUndefined();
+    expect(stop?.metadata?.adapter_substituted).toBeUndefined();
+    expect(wake?.metadata?.intended_model).toBeUndefined();
+    // SpawnRequest also reflects binding (not claude-local).
+    expect(captured).not.toBeNull();
+    expect(captured!.harness).toBe('gemini-cli');
+    expect(captured!.provider).toBe('google');
+    expect(captured!.model).toBe('gemini-3.1-pro-preview');
+  });
+
+  it('PR-ResearcherStage2Binding: @ambient sentinel + no preset binding → falls back to claude-local without flagging substitution', async () => {
+    class AmbientFallbackAdapter implements Adapter {
+      readonly id = 'claude-local';
+      async health(): Promise<{ ok: boolean }> {
+        return { ok: true };
+      }
+      async spawn(): Promise<SpawnResult> {
+        return { exitCode: 0, stdout: '', stderr: '', durationMs: 5 };
+      }
+    }
+    const adapter = new AmbientFallbackAdapter();
+    const deps = await makeTimeoutDeps(adapter, 1000);
+    // No preset binding — pure ambient. Sentinel must resolve to the universal
+    // claude-local fallback, NOT throw or treat as substitution.
+    await writeFile(resolve(deps.repoRoot, 'agents', 'researcher.md'), '# stub researcher\n');
+    await dispatch({ type: 'spawn', actor: 'researcher', adapter: FOLLOW_BINDING_ADAPTER }, deps);
+
+    const events = await readEvents(deps.transcriptPath);
+    const wake = events.find((e) => e.kind === 'agent.wake');
+    expect(wake?.metadata?.harness).toBe('claude-code');
+    expect(wake?.metadata?.model).toBe('claude-sonnet-4-6');
+    expect(wake?.metadata?.adapter_substituted).toBeUndefined();
+    expect(wake?.metadata?.intended_model).toBeUndefined();
   });
 
   // PR-SubstitutionStamp-spawnArgs (2026-05-06) — same flag also rewires the

@@ -4,6 +4,7 @@ import { reduce } from './index.js';
 import { initialState } from '../state/types.js';
 import type { Message } from '../protocol/types.js';
 import type { Effect } from '../effects/types.js';
+import { FOLLOW_BINDING_ADAPTER } from '../effects/types.js';
 import { fixedMessage } from '../test-helpers/fixtures.js';
 
 const fixed = (overrides: Partial<Message>): Message => fixedMessage(overrides, 'goal');
@@ -1081,13 +1082,18 @@ describe('reducer', () => {
 
   // researcher actor routing — pickAdapter('researcher') routes by
   // goal.data.video_refs presence:
-  //   - has video → 'gemini-sdk' (Gemini API structured fileData.fileUri Part —
-  //     gemini-cli has no video pipeline per ai.google.dev grounding 2026-05-05;
-  //     Issue #1691 unimplemented; urlContext excludes YouTube. The SDK is the
-  //     only honest D5-grounded path, scope-limited to video Part construction).
-  //   - no video  → 'claude-local' (LLM-driven text research).
+  //   - has video (Stage 1) → 'gemini-sdk' (Gemini API structured fileData.fileUri
+  //     Part — gemini-cli has no video pipeline per ai.google.dev grounding
+  //     2026-05-05; Issue #1691 unimplemented; urlContext excludes YouTube. The
+  //     SDK is the only honest D5-grounded path, scope-limited to video Part
+  //     construction).
+  //   - no video / Stage 2 synthesis → FOLLOW_BINDING_ADAPTER ('@ambient'),
+  //     PR-ResearcherStage2Binding (2026-05-06). The dispatcher resolves the
+  //     sentinel to preset.actors.researcher.harness (or claude-local fallback)
+  //     without flagging substitution. Pre-fix Stage 2 returned 'claude-local'
+  //     which silently overrode any non-claude researcher binding.
 
-  it('v0.3.1: handoff.requested(to=researcher) with no video_refs → spawn(researcher, claude-local)', () => {
+  it('PR-ResearcherStage2Binding: handoff.requested(to=researcher) with no video_refs → spawn(researcher, @ambient sentinel) so dispatcher follows binding', () => {
     const s0 = initialState('sess-test');
     // No prior goal → goal_has_video_refs stays false (initial state default).
     const handoff = fixed({
@@ -1103,7 +1109,7 @@ describe('reducer', () => {
     expect(effects[0]).toMatchObject({
       type: 'spawn',
       actor: 'researcher',
-      adapter: 'claude-local',
+      adapter: FOLLOW_BINDING_ADAPTER,
     });
   });
 
@@ -1143,7 +1149,7 @@ describe('reducer', () => {
     });
   });
 
-  it('handoff.requested(to=researcher) without video_refs → spawn omits video_refs (text-only path)', () => {
+  it('handoff.requested(to=researcher) without video_refs → spawn omits video_refs (text-only path) + emits @ambient sentinel', () => {
     const s0 = initialState('sess-test');
     expect(s0.goal_video_refs).toEqual([]);
     expect(s0.goal_has_video_refs).toBe(false);
@@ -1157,10 +1163,49 @@ describe('reducer', () => {
     expect(spawn).toMatchObject({
       type: 'spawn',
       actor: 'researcher',
-      adapter: 'claude-local',
+      adapter: FOLLOW_BINDING_ADAPTER,
     });
     // The undefined-then-spread preserves no key on the effect.
     expect(spawn && 'video_refs' in spawn).toBe(false);
+  });
+
+  it('PR-ResearcherStage2Binding: Stage 2 (video_refs present + evidence already captured) → @ambient sentinel so dispatcher follows binding instead of forcing claude-local', () => {
+    let s = initialState('sess-test');
+    // Goal with video_refs — Stage 1 candidate.
+    const goal = fixed({
+      kind: 'goal',
+      body: 'match-3 with video reference',
+      data: { video_refs: ['https://www.youtube.com/watch?v=abc'] },
+    });
+    s = reduce(s, goal).state;
+    expect(s.goal_has_video_refs).toBe(true);
+    // Simulate Stage 1 already complete: a step.research.video event was
+    // emitted, populating research_video_evidence_ids. pickAdapter must
+    // route Stage 2 (synthesis) to the sentinel, NOT 'claude-local'.
+    const videoEv = fixed({
+      id: '01H0000000000000000000VID',
+      from: 'researcher',
+      kind: 'step.research.video',
+      body: 'mechanic A extracted',
+      data: { ref: 'https://www.youtube.com/watch?v=abc', mechanics_extracted: [] },
+    });
+    s = reduce(s, videoEv).state;
+    expect(s.research_video_evidence_ids).toContain('01H0000000000000000000VID');
+
+    // Now a follow-up handoff(to=researcher) for synthesis.
+    const handoff = fixed({
+      id: '01H0000000000000000000HND',
+      from: 'planner-lead',
+      kind: 'handoff.requested',
+      to: 'researcher',
+    });
+    const { effects } = reduce(s, handoff);
+    const spawn = effects.find((e) => e.type === 'spawn');
+    expect(spawn).toMatchObject({
+      type: 'spawn',
+      actor: 'researcher',
+      adapter: FOLLOW_BINDING_ADAPTER,
+    });
   });
 
   it('goal.data.video_refs filters non-string + empty entries before storing', () => {
