@@ -68,12 +68,47 @@ export interface AdapterStatus {
   auth_source?: 'env' | 'env.local' | 'env-file' | 'keychain' | 'config-file' | 'mock' | 'none';
 }
 
+/**
+ * Per-adapter model catalogue shown in Studio's New Session form,
+ * AdapterSetupModal model chip list, and AdapterRow fallback display.
+ *
+ * **MIRROR of `src/config/model-config.ts:MODEL_CATALOG`** (root workspace).
+ * Studio's `tsconfig.json` rootDir is `packages/studio/src`, so we cannot
+ * import root TypeScript modules directly. Instead, this table mirrors
+ * the canonical MODEL_CATALOG values for the adapters Studio surfaces
+ * in its UI. The drift-guard test
+ * (`src/server/doctor.test.ts:'STUDIO_ADAPTER_MODELS mirrors root MODEL_CATALOG'`)
+ * pins the exact expected entries — adding a new model in either place
+ * without updating the other will fail the test loudly.
+ *
+ * PR-StudioDoctorMirror (2026-05-06) — pre-PR audit found 3 drift cases:
+ *   - codex-local had `'gpt-5-codex'` not in MODEL_CATALOG.openai
+ *   - gemini-cli-local had `'gemini-2-5-pro'` (dash form) vs
+ *     MODEL_CATALOG.google's `'gemini-2.5-pro'` (dot form)
+ *   - mock had `'mock-default'` vs MODEL_CATALOG.none's `'fixture-v1'`
+ *
+ * Studio's New Session form would surface these stale strings as
+ * dropdown options, leading to invalid `--bind` arguments when the user
+ * picked them. This commit aligns Studio's view with the root SoT.
+ *
+ * Subset rule: Studio's per-adapter list is a subset of the
+ * provider-keyed MODEL_CATALOG. The drift test enforces subset
+ * relationship + first-element identity (canonical default) per adapter.
+ */
+const STUDIO_ADAPTER_MODELS = {
+  'claude-local': ['claude-opus-4-7', 'claude-sonnet-4-6', 'claude-haiku-4-5'],
+  'codex-local': ['gpt-5.5-codex', 'gpt-5.5'],
+  'gemini-cli-local': ['gemini-3.1-pro-preview', 'gemini-2.5-pro'],
+  'gemini-sdk': ['gemini-3.1-pro-preview'],
+  mock: ['fixture-v1'],
+} as const;
+
 const ADAPTERS: Omit<AdapterStatus, 'installed' | 'authenticated' | 'version'>[] = [
   {
     id: 'claude-local',
     display_name: 'Claude Code',
     binary: 'claude',
-    models: ['claude-opus-4-7', 'claude-sonnet-4-6', 'claude-haiku-4-5'],
+    models: [...STUDIO_ADAPTER_MODELS['claude-local']],
     install_hint: 'curl -fsSL claude.ai/install.sh | bash',
     auth_hint: 'claude  (then /login inside the CLI)',
   },
@@ -81,7 +116,7 @@ const ADAPTERS: Omit<AdapterStatus, 'installed' | 'authenticated' | 'version'>[]
     id: 'codex-local',
     display_name: 'Codex CLI',
     binary: 'codex',
-    models: ['gpt-5.5-codex', 'gpt-5-codex'],
+    models: [...STUDIO_ADAPTER_MODELS['codex-local']],
     install_hint: 'npm i -g @openai/codex',
     auth_hint: 'codex login',
   },
@@ -89,7 +124,7 @@ const ADAPTERS: Omit<AdapterStatus, 'installed' | 'authenticated' | 'version'>[]
     id: 'gemini-cli-local',
     display_name: 'Gemini CLI',
     binary: 'gemini',
-    models: ['gemini-3.1-pro-preview', 'gemini-2-5-pro'],
+    models: [...STUDIO_ADAPTER_MODELS['gemini-cli-local']],
     install_hint: 'npm i -g @google/gemini-cli',
     // Dual auth: Google OAuth via `gemini` /auth, OR API key via env.
     // gemini-cli's own resolution prefers env when both exist, so we
@@ -104,16 +139,22 @@ const ADAPTERS: Omit<AdapterStatus, 'installed' | 'authenticated' | 'version'>[]
     id: 'gemini-sdk',
     display_name: 'Gemini SDK (video Part)',
     env_var: 'GEMINI_API_KEY',
-    models: ['gemini-3.1-pro-preview'],
+    models: [...STUDIO_ADAPTER_MODELS['gemini-sdk']],
     install_hint:
       'export GEMINI_API_KEY=…  (or GOOGLE_API_KEY)  (get one at https://aistudio.google.com/apikey)',
   },
   {
     id: 'mock',
     display_name: 'Mock (deterministic)',
-    models: ['mock-default'],
+    models: [...STUDIO_ADAPTER_MODELS['mock']],
   },
 ];
+
+/**
+ * Test-only: expose the mirror table so the drift-guard test can compare
+ * it against root MODEL_CATALOG. Plain re-export — no behavior change.
+ */
+export { STUDIO_ADAPTER_MODELS };
 
 const VERSION_TIMEOUT_MS = 1500;
 
