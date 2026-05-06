@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../config/model-config.js';
 
 import { applyNlInstruction, showConfig } from './model-edit.js';
+import { TEST_MODELS } from '../test-helpers/providers.js';
 
 let tmp: string;
 beforeEach(() => {
@@ -63,14 +64,14 @@ describe('applyNlInstruction — per-actor model', () => {
   it('"verifier 모델을 gemini-3.1-pro-preview 로" sets verifier model (dash form)', () => {
     applyNlInstruction(tmp, 'verifier 모델을 gemini-3.1-pro-preview 로');
     const c = loadConfig(tmp);
-    expect(c.actors.verifier?.model).toBe('gemini-3.1-pro-preview');
+    expect(c.actors.verifier?.model).toBe(TEST_MODELS.gemini);
     expect(c.actors.verifier?.harness).toBe('gemini-cli');
   });
 
   it('"verifier 모델을 gemini-3.1-pro 로" sets verifier (dot form aliased to dash)', () => {
     applyNlInstruction(tmp, 'verifier 모델을 gemini-3.1-pro 로');
     const c = loadConfig(tmp);
-    expect(c.actors.verifier?.model).toBe('gemini-3.1-pro-preview');
+    expect(c.actors.verifier?.model).toBe(TEST_MODELS.gemini);
     expect(c.actors.verifier?.harness).toBe('gemini-cli');
   });
 
@@ -105,7 +106,7 @@ describe('applyNlInstruction — no match', () => {
 describe('showConfig', () => {
   it('emits readable status table for default', () => {
     const out = showConfig(tmp);
-    expect(out).toContain('claude-opus-4-7');
+    expect(out).toContain(TEST_MODELS.claudeOpus);
     expect(out).toContain('claude-local');
     expect(out).toContain('## actors');
   });

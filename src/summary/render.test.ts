@@ -4,6 +4,7 @@ import type { Message } from '../protocol/types.js';
 import { initialState } from '../state/types.js';
 
 import { renderSummary } from './render.js';
+import { TEST_MODELS } from '../test-helpers/providers.js';
 
 function fixture(): { transcript: Message[]; state: ReturnType<typeof initialState> } {
   const state = initialState('01J9X4SESSION');
@@ -78,7 +79,7 @@ function fixture(): { transcript: Message[]; state: ReturnType<typeof initialSta
       metadata: {
         harness: 'gemini-cli',
         provider: 'google',
-        model: 'gemini-3.1-pro-preview',
+        model: TEST_MODELS.gemini,
         cross_provider: true,
         tokens_in: 4000,
         tokens_out: 1500,

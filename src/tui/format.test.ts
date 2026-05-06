@@ -4,6 +4,7 @@ import type { Message } from '../protocol/types.js';
 import { initialState } from '../state/types.js';
 
 import { formatActorList, formatRow, formatStatus } from './format.js';
+import { TEST_MODELS } from '../test-helpers/providers.js';
 
 const T0 = Date.parse('2026-05-02T12:00:00.000Z');
 
@@ -16,7 +17,7 @@ const judgeScore: Message = {
   scores: { aggregate: 27, verdict: 'PASS' },
   metadata: {
     harness: 'gemini-cli',
-    model: 'gemini-3.1-pro-preview',
+    model: TEST_MODELS.gemini,
     cost_usd: 0.08,
     tokens_in: 4000,
     cache_read: 3000,

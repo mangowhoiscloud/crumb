@@ -30,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { applyEventFirewall, filterTranscriptLine, stampEnvMetadata } from './cli.js';
 import { TranscriptWriter } from './transcript/writer.js';
 import type { DraftMessage, Message } from './protocol/types.js';
+import { TEST_MODELS } from './test-helpers/providers.js';
 
 async function makeWriter(): Promise<{
   writer: TranscriptWriter;
@@ -187,11 +188,11 @@ describe('stampEnvMetadata', () => {
     const out = stampEnvMetadata(baseDraft({ kind: 'build' }), {
       CRUMB_HARNESS: 'codex',
       CRUMB_PROVIDER: 'openai',
-      CRUMB_MODEL: 'gpt-5.5-codex',
+      CRUMB_MODEL: TEST_MODELS.codex,
     });
     expect(out.metadata?.harness).toBe('codex');
     expect(out.metadata?.provider).toBe('openai');
-    expect(out.metadata?.model).toBe('gpt-5.5-codex');
+    expect(out.metadata?.model).toBe(TEST_MODELS.codex);
   });
 
   it('rejects unknown harness id (validates against the closed enum)', () => {
@@ -217,13 +218,13 @@ describe('stampEnvMetadata', () => {
     const out = stampEnvMetadata(baseDraft(), {
       CRUMB_HARNESS: 'gemini-cli',
       CRUMB_PROVIDER: 'google',
-      CRUMB_MODEL: 'gemini-3.1-pro-preview',
+      CRUMB_MODEL: TEST_MODELS.gemini,
       CRUMB_BUILDER_PROVIDER: 'openai',
     });
     expect(out.metadata).toMatchObject({
       harness: 'gemini-cli',
       provider: 'google',
-      model: 'gemini-3.1-pro-preview',
+      model: TEST_MODELS.gemini,
       cross_provider: true,
     });
   });
@@ -264,9 +265,9 @@ describe('stampEnvMetadata', () => {
 
   it('stamps intended_model from CRUMB_INTENDED_MODEL', () => {
     const out = stampEnvMetadata(baseDraft({ kind: 'step.judge' }), {
-      CRUMB_INTENDED_MODEL: 'gemini-3.1-pro-preview',
+      CRUMB_INTENDED_MODEL: TEST_MODELS.gemini,
     });
-    expect(out.metadata?.intended_model).toBe('gemini-3.1-pro-preview');
+    expect(out.metadata?.intended_model).toBe(TEST_MODELS.gemini);
   });
 
   it('does NOT stamp adapter_substituted when env is unset / not "1"', () => {

@@ -14,6 +14,7 @@ import {
   saveConfig,
   toggleProvider,
 } from './model-config.js';
+import { TEST_MODELS } from '../test-helpers/providers.js';
 
 let tmp: string;
 
@@ -31,12 +32,12 @@ describe('defaultConfig', () => {
     expect(c.defaults.effort).toBe('high');
     // Coordinator routes — TradingAgents §4.3 quick-think split.
     expect(c.actors.coordinator?.harness).toBe('claude-code');
-    expect(c.actors.coordinator?.model).toBe('claude-haiku-4-5');
+    expect(c.actors.coordinator?.model).toBe(TEST_MODELS.claudeHaiku);
     expect(c.actors.coordinator?.effort).toBe('low');
     // Deep-think actors keep opus + effort=high.
     for (const actor of ['planner-lead', 'builder', 'verifier'] as const) {
       expect(c.actors[actor]?.harness).toBe('claude-code');
-      expect(c.actors[actor]?.model).toBe('claude-opus-4-7');
+      expect(c.actors[actor]?.model).toBe(TEST_MODELS.claudeOpus);
       expect(c.actors[actor]?.effort).toBe('high');
     }
   });
@@ -51,16 +52,16 @@ describe('defaultConfig', () => {
 
 describe('cycleModel', () => {
   it('↑ from sonnet → opus (higher tier)', () => {
-    expect(cycleModel('claude-sonnet-4-6', 'anthropic', -1)).toBe('claude-opus-4-7');
+    expect(cycleModel(TEST_MODELS.claudeSonnet, 'anthropic', -1)).toBe(TEST_MODELS.claudeOpus);
   });
   it('↓ from opus → sonnet (lower tier)', () => {
-    expect(cycleModel('claude-opus-4-7', 'anthropic', 1)).toBe('claude-sonnet-4-6');
+    expect(cycleModel(TEST_MODELS.claudeOpus, 'anthropic', 1)).toBe(TEST_MODELS.claudeSonnet);
   });
   it('wraps around at end', () => {
-    expect(cycleModel('claude-haiku-4-5', 'anthropic', 1)).toBe('claude-opus-4-7');
+    expect(cycleModel(TEST_MODELS.claudeHaiku, 'anthropic', 1)).toBe(TEST_MODELS.claudeOpus);
   });
   it('unknown model snaps to top of catalog', () => {
-    expect(cycleModel('mystery-model', 'openai', -1)).toBe('gpt-5.5-codex');
+    expect(cycleModel('mystery-model', 'openai', -1)).toBe(TEST_MODELS.codex);
   });
 });
 
@@ -109,7 +110,7 @@ describe('saveConfig + loadConfig roundtrip', () => {
     saveConfig(tmp, c);
     const loaded = loadConfig(tmp);
     expect(loaded.defaults.effort).toBe('high');
-    expect(loaded.actors.builder?.model).toBe('claude-opus-4-7');
+    expect(loaded.actors.builder?.model).toBe(TEST_MODELS.claudeOpus);
     expect(loaded.actors.builder?.harness).toBe('claude-code');
     expect(loaded.providers['claude-local'].enabled).toBe(true);
   });
@@ -136,8 +137,8 @@ describe('formatConfig', () => {
     const out = formatConfig(defaultConfig());
     expect(out).toContain('## providers');
     expect(out).toContain('## actors');
-    expect(out).toContain('claude-opus-4-7');
-    expect(out).toContain('claude-haiku-4-5');
+    expect(out).toContain(TEST_MODELS.claudeOpus);
+    expect(out).toContain(TEST_MODELS.claudeHaiku);
   });
 });
 

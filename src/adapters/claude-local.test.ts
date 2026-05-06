@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 
 import { parseClaudeStreamJsonUsage } from './claude-local.js';
+import { TEST_MODELS } from '../test-helpers/providers.js';
 
 describe('parseClaudeStreamJsonUsage', () => {
   it('returns null for empty stdout', () => {
@@ -22,7 +23,7 @@ describe('parseClaudeStreamJsonUsage', () => {
       '\n' +
       JSON.stringify({
         type: 'result',
-        model: 'claude-opus-4-7',
+        model: TEST_MODELS.claudeOpus,
         total_cost_usd: 0.1234,
         usage: {
           input_tokens: 1500,
@@ -39,7 +40,7 @@ describe('parseClaudeStreamJsonUsage', () => {
       cache_read: 1200,
       cache_write: 200,
       cost_usd: 0.1234,
-      model: 'claude-opus-4-7',
+      model: TEST_MODELS.claudeOpus,
     });
   });
 
