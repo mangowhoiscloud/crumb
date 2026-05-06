@@ -75,6 +75,49 @@ const DEFAULT_MODEL = HARNESS_DEFAULT_MODEL[HARNESS].model;
 const PROVIDER = HARNESS_DEFAULT_MODEL[HARNESS].provider;
 const PROMPT_VERSION = 'v0.5-researcher@v2';
 
+/**
+ * PR-TokenObservability-G5 (2026-05-07) — Gemini API per-model rate table
+ * for `cost_usd` computation on `agent.stop` metadata. Pre-PR gemini-sdk
+ * adapter emitted only token counts (input/output/cache) but no cost,
+ * so Studio's metric panel showed `cost: $0.00` for every video research
+ * spawn even when 100K+ input tokens flowed through. Cross-session audit
+ * confirmed 0% cost coverage for `harness=gemini-sdk` (50% had tokens).
+ *
+ * Rates are per 1M tokens (USD). Source: ai.google.dev/gemini-api/docs/pricing
+ * as of 2026-05. Mirror of `_shared.ts:CODEX_PRICING_USD_PER_1M` shape so
+ * the cost-strip / scorecard / per-actor panel renders consistently
+ * across providers.
+ *
+ * Gemini 3.1 Pro Preview is the dominant model on this adapter (researcher
+ * Stage 1 video Part construction). When the response model is an unknown
+ * Gemini variant we fall back to the 3.1-pro-preview rate (the model the
+ * adapter is purpose-built for), not zero — silent zero would underestimate
+ * cost rather than alert the user that pricing is missing.
+ */
+const GEMINI_PRICING_USD_PER_1M: Record<string, [number, number]> = {
+  'gemini-3.1-pro-preview': [1.25, 10.0],
+  'gemini-3-pro': [1.25, 10.0],
+  'gemini-2.5-pro': [1.25, 10.0],
+  'gemini-2.5-flash': [0.075, 0.3],
+  'gemini-2.0-flash': [0.075, 0.3],
+};
+
+export function computeGeminiCostUsd(
+  tokensIn: number | undefined,
+  tokensOut: number | undefined,
+  modelName: string | undefined,
+): number | undefined {
+  if (typeof tokensIn !== 'number' && typeof tokensOut !== 'number') return undefined;
+  const rate =
+    (modelName && GEMINI_PRICING_USD_PER_1M[modelName]) ||
+    GEMINI_PRICING_USD_PER_1M['gemini-3.1-pro-preview'];
+  if (!rate) return undefined;
+  const [inRate, outRate] = rate;
+  const inCost = ((tokensIn ?? 0) * inRate) / 1_000_000;
+  const outCost = ((tokensOut ?? 0) * outRate) / 1_000_000;
+  return inCost + outCost;
+}
+
 const RETRY_MAX_ATTEMPTS = 4;
 const RETRY_BASE_DELAY_MS = 1000;
 
@@ -474,6 +517,14 @@ export class GeminiSdkAdapter implements Adapter {
         tokens_out: totalTokensOut,
         cache_read: totalCacheRead,
         model,
+        // PR-TokenObservability-G5 — compute cost from per-model rate
+        // (see GEMINI_PRICING_USD_PER_1M above). Undefined when token
+        // counts are both 0 (no spawn happened); cost is then omitted
+        // from the agent.stop metadata, matching the codex pattern.
+        ...(() => {
+          const cost = computeGeminiCostUsd(totalTokensIn, totalTokensOut, model);
+          return cost !== undefined ? { cost_usd: cost } : {};
+        })(),
       },
     };
   }
