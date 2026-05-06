@@ -478,6 +478,20 @@ export function stampEnvMetadata(draft: DraftMessage, env: NodeJS.ProcessEnv): D
     parentDraft = { ...parentDraft, parent_event_id: wakeEventId };
     parentMutated = true;
   }
+  // PR-SubstitutionEnv (2026-05-06) — when the dispatcher swapped the
+  // configured adapter, propagate the flag + intended model onto every
+  // actor-emit event (step.research / step.judge / build / handoff.requested
+  // etc.) so the substitution remains visible no matter which event Studio's
+  // NodeInspector samples. Actor can override by setting these explicitly.
+  if (env.CRUMB_ADAPTER_SUBSTITUTED === '1' && md.adapter_substituted === undefined) {
+    md.adapter_substituted = true;
+    mutated = true;
+  }
+  const intendedModel = env.CRUMB_INTENDED_MODEL;
+  if (intendedModel && md.intended_model === undefined) {
+    md.intended_model = intendedModel;
+    mutated = true;
+  }
   if (mutated || parentMutated) {
     return { ...parentDraft, metadata: md };
   }

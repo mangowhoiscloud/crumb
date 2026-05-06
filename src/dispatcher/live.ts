@@ -649,6 +649,15 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
           // coverage on step.socratic / step.concept / step.research /
           // step.design / spec emissions.
           wakeEventId: wakeId,
+          // PR-SubstitutionEnv (2026-05-06) — propagate the substitution
+          // flag + intended model so subprocess actor-emit events
+          // (step.research / step.judge / build / handoff.requested)
+          // also carry adapter_substituted + intended_model. Pre-PR
+          // those fields landed only on dispatcher-emit events
+          // (wake/stop/note/tool.call), so Studio's chip flickered when
+          // the latest-event source alternated.
+          ...(adapterSubstituted ? { adapterSubstituted: true } : {}),
+          ...(intendedModel ? { intendedModel } : {}),
           // PR-VideoFlow — researcher spawn carries the goal's video URL list
           // when present. Adapters inline the URLs into the prompt body so
           // the LLM has explicit access without depending on tool-use to
