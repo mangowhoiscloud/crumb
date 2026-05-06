@@ -476,25 +476,50 @@ export function checkAntiDeception(input: AntiDeceptionInput): AntiDeceptionOutp
       const lower = ref.toLowerCase();
       // Match (c) Stage 1 video event id (ULID 26-char) — exact-string check.
       if (allowedVideoIds.has(ref)) continue;
-      // Match (b) wiki page literal (allow substring/prefix tolerance for
-      // anchor variants e.g. `[[page]]§sec` vs `[[page]]`).
+      // Match (b) wiki page literal — `lower === w` for exact, `lower.startsWith(w)`
+      // for anchor variants (`[[page]]` plan + `[[page]]§sec` cited). Reverse
+      // direction (`w.startsWith(lower)`) was removed in PR-OptB-Hardening
+      // because it false-allowed tiny prefixes ("[[a]]" matching plan entry
+      // "[[abc]]§foo").
       let matchedWiki = false;
       for (const w of allowedWikiPages) {
-        if (w.length > 0 && (lower === w || lower.startsWith(w) || w.startsWith(lower))) {
+        if (w.length > 0 && (lower === w || lower.startsWith(w))) {
           matchedWiki = true;
           break;
         }
       }
       if (matchedWiki) continue;
-      // Match (a) web_searches[].domain — researcher's evidence_ref is
-      // typically a URL; we require the URL host to contain one of the
-      // allow-listed domains. Defensive: fall back to substring match for
-      // namu.wiki / fandom.com short-form refs that omit the protocol.
+      // Match (a) web_searches[].domain — host parsing (PR-OptB-Hardening).
+      // Pre-fix `lower.includes(d)` checked the entire URL string, which
+      // false-allowed query parameters: `https://reddit.com/r/foo?ref=namu.wiki`
+      // contains "namu.wiki" but the request goes to reddit.com. Now we
+      // extract the URL host and check membership; non-URL strings (bare
+      // domains like "namu.wiki/page" without protocol) get a defensive
+      // host-prefix fallback that still requires the domain to start the
+      // string (preventing path-position injection).
       let matchedDomain = false;
-      for (const d of allowedDomains) {
-        if (d.length > 0 && lower.includes(d)) {
-          matchedDomain = true;
-          break;
+      const host = extractHost(lower);
+      if (host) {
+        for (const d of allowedDomains) {
+          if (d.length === 0) continue;
+          // Host suffix check — `en.wikipedia.org` accepts plan domain
+          // `wikipedia.org`, but `reddit.com?wikipedia.org` (no longer
+          // possible since we parsed the host already) wouldn't match.
+          if (host === d || host.endsWith(`.${d}`)) {
+            matchedDomain = true;
+            break;
+          }
+        }
+      } else {
+        // Bare-domain fallback — no protocol, treat first slash-segment as
+        // the host portion. `namu.wiki/w/page` → "namu.wiki" portion.
+        const firstSeg = lower.split(/[/?#]/, 1)[0];
+        for (const d of allowedDomains) {
+          if (d.length === 0) continue;
+          if (firstSeg === d || firstSeg.endsWith(`.${d}`)) {
+            matchedDomain = true;
+            break;
+          }
         }
       }
       if (!matchedDomain) offending.push(ref);
@@ -568,4 +593,19 @@ function forceScore(
 function sumDimsAsIs(scores: Scores): number {
   const dims = [scores.D1, scores.D2, scores.D3, scores.D4, scores.D5, scores.D6];
   return dims.reduce<number>((sum, d) => sum + (d?.score ?? 0), 0);
+}
+
+/**
+ * PR-OptB-Hardening (2026-05-06) — extract the URL host from a reference
+ * string for Rule 11 domain match. Returns null when the string is not a
+ * parseable URL (caller falls back to bare-domain matching). Lowercases
+ * the result so callers can compare against allow-listed domains directly.
+ */
+function extractHost(ref: string): string | null {
+  try {
+    const u = new URL(ref);
+    return u.host.toLowerCase();
+  } catch {
+    return null;
+  }
 }

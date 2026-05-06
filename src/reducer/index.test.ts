@@ -1284,11 +1284,63 @@ describe('reducer', () => {
     expect(planAppend?.text).toContain('## Locked research plan');
     expect(planAppend?.text).toContain('namu.wiki');
     expect(planAppend?.text).toContain('레바의 모험');
-    expect(planAppend?.text).toContain('Anti-deception Rule 6');
+    expect(planAppend?.text).toContain('Anti-deception Rule 11');
     // video_refs still attached so resolvePromptWithVideoRefs stamps URLs in prompt body
     expect((spawn as { video_refs?: string[] }).video_refs).toEqual([
       'https://www.youtube.com/watch?v=abc',
     ]);
+  });
+
+  it('PR-OptB-Hardening: empty plan (zero web_searches AND zero wiki_reads) → audit emit + re-spawn planner Phase 1.5, NO researcher spawn', () => {
+    let s = initialState('sess-test');
+    s = reduce(
+      s,
+      fixed({
+        kind: 'goal',
+        body: 'pitch',
+        data: { video_refs: ['https://www.youtube.com/watch?v=abc'] },
+      }),
+    ).state;
+    s = reduce(
+      s,
+      fixed({
+        id: '01H0000000000000000000VID',
+        from: 'researcher',
+        kind: 'step.research.video',
+        body: 'extracted',
+      }),
+    ).state;
+    const emptyPlan = fixed({
+      id: '01H0000000000000000000PLN',
+      from: 'planner-lead',
+      kind: 'step.research_plan',
+      body: 'plan',
+      data: {
+        named_game: null,
+        named_game_evidence_ref: null,
+        web_searches: [],
+        wiki_reads: [],
+        stop_when: {
+          reference_games: 3,
+          design_lessons: 3,
+          evidence_refs_per_lesson: '>=1',
+          named_game_weight_in_first_ref: 'none',
+        },
+        budget: { max_total_searches: 7, max_total_reads: 5 },
+      },
+    });
+    const { state, effects } = reduce(s, emptyPlan);
+
+    expect(state.task_ledger.research_plan).toBeUndefined();
+    const audit = effects.find((e) => e.type === 'append' && e.message.kind === 'audit');
+    expect(audit).toBeDefined();
+    expect((audit as { message: { body: string } }).message.body).toContain('research_plan_empty');
+    const respawn = effects.find((e) => e.type === 'spawn');
+    expect(respawn).toMatchObject({
+      type: 'spawn',
+      actor: 'planner-lead',
+      phase_hint: 'research-plan',
+    });
   });
 
   it('PR-OptB-ResearchPlan: step.research case captures evidence_refs flat union into state.last_research_evidence_refs_cited', () => {

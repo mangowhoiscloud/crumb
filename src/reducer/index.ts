@@ -495,7 +495,7 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
       // video-extraction completes; reducer stashes it onto task_ledger,
       // clears the pending-plan flag, and spawns the researcher Stage 2
       // with the plan inlined into sandwich_appends so the LLM has the
-      // immutable allow-list in front of it. Anti-deception Rule 6
+      // immutable allow-list in front of it. Anti-deception Rule 11
       // (validator/anti-deception.ts) reads task_ledger.research_plan at
       // judge.score time to enforce evidence_refs ⊆ plan sources.
       if (event.from === 'planner-lead') {
@@ -512,12 +512,60 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
           };
           budget: { max_total_searches: number; max_total_reads: number };
         }>;
+        const webSearches = Array.isArray(data.web_searches) ? data.web_searches : [];
+        const wikiReads = Array.isArray(data.wiki_reads) ? data.wiki_reads : [];
+
+        // PR-OptB-Hardening (2026-05-06, DEC1+O3) — empty plan reject. A
+        // plan with zero web_searches AND zero wiki_reads makes Rule 11 a
+        // no-op (researcher could cite ONLY video event ids and pass) —
+        // defeats the Phase 1.5 purpose of forcing external grounding.
+        // Reject by emitting kind=audit + re-spawning planner-lead Phase 1.5
+        // (next_speaker stays planner-lead, phase_b_pending_research_plan
+        // stays true). The planner sandwich's Phase 1.5 § already requires
+        // "max 7 web_searches, max 5 wiki_reads" — empty implies the
+        // planner mis-followed; respawn nudges it.
+        if (webSearches.length === 0 && wikiReads.length === 0) {
+          effects.push({
+            type: 'append',
+            message: {
+              session_id: next.session_id,
+              from: 'validator',
+              kind: 'audit',
+              parent_event_id: event.id,
+              body:
+                'research_plan_empty: planner-lead Phase 1.5 emitted step.research_plan with zero web_searches AND zero wiki_reads. ' +
+                'Per agents/planner-lead.md §Phase 1.5, the plan MUST list at least one external grounding source so the researcher Stage 2 cannot cite only Stage 1 video evidence. Re-spawning Phase 1.5.',
+              data: {
+                event: 'research_plan_empty',
+                offending_event_id: event.id,
+                violation: 'research_plan_empty',
+              },
+              metadata: {
+                deterministic: true,
+                tool: 'reducer-research-plan-validate@v1',
+                audit_violations: ['research_plan_empty'],
+              },
+            },
+          });
+          // Re-spawn planner Phase 1.5 — preserve pending flag, keep
+          // phase_hint so the sandwich dispatches to Phase 1.5 again.
+          next.progress_ledger.next_speaker = 'planner-lead';
+          effects.push({
+            type: 'spawn',
+            actor: 'planner-lead',
+            adapter: pickAdapter(next, 'planner-lead'),
+            sandwich_appends: collectSandwichAppends(next, 'planner-lead'),
+            phase_hint: 'research-plan',
+          });
+          break;
+        }
+
         next.task_ledger.research_plan = {
           plan_id: event.id,
           named_game: data.named_game ?? null,
           named_game_evidence_ref: data.named_game_evidence_ref ?? null,
-          web_searches: Array.isArray(data.web_searches) ? data.web_searches : [],
-          wiki_reads: Array.isArray(data.wiki_reads) ? data.wiki_reads : [],
+          web_searches: webSearches,
+          wiki_reads: wikiReads,
           stop_when: data.stop_when ?? {
             reference_games: 3,
             design_lessons: 3,
@@ -1572,7 +1620,7 @@ function buildResearchPlanSandwichAppend(plan: ResearchPlan): string {
     `  max_total_searches: ${plan.budget.max_total_searches}`,
     `  max_total_reads: ${plan.budget.max_total_reads}`,
     '',
-    '**You MUST execute ONLY this plan.** Anti-deception Rule 6:',
+    '**You MUST execute ONLY this plan.** Anti-deception Rule 11:',
     '`step.research.evidence_refs` containing sources outside this allow-list',
     '(web_searches domains / wiki_reads paths / step.research.video event ids',
     'from Stage 1) → D5=0 enforced + audit emit. See researcher.md "Plan',

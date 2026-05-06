@@ -651,6 +651,71 @@ describe('anti-deception validator', () => {
     expect(result.violations).not.toContain('research_plan_violation');
   });
 
+  it('PR-OptB-Hardening: Rule 11 domain match uses URL host parsing (rejects query-param injection)', () => {
+    // Pre-hardening, `lower.includes('namu.wiki')` matched any URL whose
+    // string contained the domain anywhere — including query params. A
+    // malicious-looking ref `https://reddit.com/r/foo?ref=namu.wiki` would
+    // false-allow. URL parsing extracts the host (reddit.com) → no match.
+    const result = checkAntiDeception({
+      judgeScore: judgeScoreWithCitedVideo({}),
+      qaResult: { exec_exit_code: 0 },
+      autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
+      builderProvider: 'openai',
+      researchPlan: samplePlan,
+      researchVideoEvidenceIds: ['01H0000000000000000000VID'],
+      researchEvidenceRefsCited: [
+        '01H0000000000000000000VID',
+        'https://reddit.com/r/foo?ref=namu.wiki', // ★ namu.wiki in query, host=reddit.com
+      ],
+    });
+    expect(result.violations).toContain('research_plan_violation');
+  });
+
+  it('PR-OptB-Hardening: Rule 11 wiki match no longer false-allows tiny prefix', () => {
+    // Pre-hardening, both `lower.startsWith(w)` AND `w.startsWith(lower)`
+    // were accepted. Reverse direction false-allowed a 1-2 char prefix
+    // (cited="[[a]]") matching a long plan entry ("[[abc]]§foo"). Removing
+    // the reverse direction tightens the check: cited must START with the
+    // plan literal, not the other way around.
+    const tightPlan = {
+      ...samplePlan,
+      wiki_reads: ['[[bagelcode-mobile-game-tech-2026]]§Phaser-3.80'],
+    };
+    const result = checkAntiDeception({
+      judgeScore: judgeScoreWithCitedVideo({}),
+      qaResult: { exec_exit_code: 0 },
+      autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
+      builderProvider: 'openai',
+      researchPlan: tightPlan,
+      researchVideoEvidenceIds: ['01H0000000000000000000VID'],
+      researchEvidenceRefsCited: [
+        '01H0000000000000000000VID',
+        '[[bg]]', // ★ very short prefix-of-prefix; pre-hardening would false-allow
+      ],
+    });
+    expect(result.violations).toContain('research_plan_violation');
+  });
+
+  it('PR-OptB-Hardening: Rule 11 wiki match still tolerates anchor variants (cited has §sec, plan does not)', () => {
+    const planAnchorless = {
+      ...samplePlan,
+      wiki_reads: ['[[bagelcode-mobile-game-tech-2026]]'],
+    };
+    const result = checkAntiDeception({
+      judgeScore: judgeScoreWithCitedVideo({}),
+      qaResult: { exec_exit_code: 0 },
+      autoScores: { D3_auto: 4, D4: 5, D5_auto: 4 },
+      builderProvider: 'openai',
+      researchPlan: planAnchorless,
+      researchVideoEvidenceIds: ['01H0000000000000000000VID'],
+      researchEvidenceRefsCited: [
+        '01H0000000000000000000VID',
+        '[[bagelcode-mobile-game-tech-2026]]§Phaser-3.80', // ← cited has §, plan doesn't
+      ],
+    });
+    expect(result.violations).not.toContain('research_plan_violation');
+  });
+
   it('Rule 11: domain match is case-insensitive substring on URL host', () => {
     const result = checkAntiDeception({
       judgeScore: judgeScoreWithCitedVideo({}),

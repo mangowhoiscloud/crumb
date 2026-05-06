@@ -4,6 +4,27 @@ All notable changes to Crumb are documented here. Format: [Keep a Changelog 1.1.
 
 ## [Unreleased]
 
+### Added — researcher Stage 2 plan-driven research via planner Phase 1.5 (PR #263, 2026-05-06)
+
+Implements Magentic-One Task Ledger pattern (arXiv 2411.04468 §3.1) for the Stage 2 researcher synthesis path. After Stage 1 video extraction (gemini-sdk) completes, planner-lead runs a Phase 1.5 spawn that emits one `step.research_plan` event with the deterministic `web_searches` / `wiki_reads` / `stop_when` set; researcher Stage 2 executes ONLY that plan.
+
+- **New kind**: `step.research_plan` (35 → 36 kinds). Added to `protocol/schemas/message.schema.json` enum + Kind union + parity test + Zod envelope regenerated + KIND_REGISTRY entry.
+- **State**: `task_ledger.research_plan: ResearchPlan` (named_game / web_searches / wiki_reads / stop_when / budget) + `progress_ledger.phase_b_pending_research_plan` + `state.last_research_evidence_refs_cited`.
+- **Reducer**: 2 new branches — `handoff(from=researcher, to=researcher, stage='video-extraction-complete')` → planner Phase 1.5 spawn, `step.research_plan from=planner-lead` → researcher Stage 2 spawn with plan inlined into sandwich_appends. Closes the Stage 1 → Stage 2 wedge gap (pre-PR fell into `handoff_unrouted` note).
+- **Anti-deception Rule 11** (`research_plan_violation`): when researcher's `step.research.evidence_refs` cites a source outside the plan allow-list (web_searches[].domain match / wiki_reads[] literal / Stage 1 step.research.video event ids), force D5=0 + downgrade verdict from PASS to PARTIAL.
+- **Sandwiches**: planner-lead.md gains Phase 1.5 § (8-step plan emit format + 3-rule don't-list), researcher.md gains Plan execution mode § (5 enforcement rules). Sandwich canonical hashes regenerated.
+- **Frontier grounding**: Magentic-One Task Ledger / TradingAgents §4.1-4.2 / LangGraph state machine / Anthropic 2025 multi-agent research.
+
+### Fixed — Option B hardening: empty plan reject + Rule 11 host parsing + wiki prefix tightening (PR #263, 2026-05-06)
+
+Follow-up audit of the Magentic-One pattern uncovered three deception vectors closed in the same PR:
+
+- **Empty plan rejection** (DEC1+O3): planner-lead Phase 1.5 emitting `web_searches: []` AND `wiki_reads: []` made Rule 11 a no-op (researcher could cite ONLY video event ids and pass), defeating the external-grounding purpose. Reducer now emits `kind=audit body=research_plan_empty` + re-spawns planner Phase 1.5 instead of stashing the plan.
+- **Rule 11 domain match → URL host parsing** (D1): pre-hardening `lower.includes(d)` matched query parameters (`https://reddit.com/r/foo?ref=namu.wiki`). Now extracts URL host via `new URL()` + suffix-match (`host === d || host.endsWith('.' + d)`); bare-domain refs without protocol use first slash-segment.
+- **Rule 11 wiki match tightening** (D2): pre-hardening `w.startsWith(lower)` false-allowed 1-2 char prefixes (cited="[[a]]" matching plan "[[abc]]§foo"). Removed the reverse-direction check; cited must START with the plan literal, not the other way around. Anchor variants (cited has §sec, plan doesn't) still tolerated via the surviving `lower.startsWith(w)`.
+- **Doc drift** (D3/G6): schema description "Rule 6 enforces evidence_refs ⊆ plan" → "Rule 11 enforces..." (Rule 6 is `composite_gaming_d1_d5_below_minimum`).
+- **Tests**: +5 hardening tests (3 reducer / 2 dispatcher / 3 anti-deception) on top of the original PR's 8.
+
 ### Fixed — verifier scorecard schema enforcement (PR #241, 2026-05-05)
 
 PR #235 added a body-text fallback parser so Studio Scorecard could read scores out of the verifier's natural-language `judge.score.body` when the structured `scores` object was missing. That was a downstream patch — this PR closes the upstream contract gap.
