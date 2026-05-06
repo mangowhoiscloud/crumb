@@ -250,6 +250,47 @@ describe('stampEnvMetadata', () => {
     );
     expect(out.parent_event_id).toBe('01H00000000000000000BUILD0');
   });
+
+  // PR-SubstitutionEnv (2026-05-06) — adapter_substituted + intended_model
+  // propagated via env so subprocess actor-emit events (step.research /
+  // step.judge / build / handoff.requested) carry the flag too. Pre-PR only
+  // dispatcher-emit events had it, causing Studio chip flicker.
+  it('stamps adapter_substituted=true from CRUMB_ADAPTER_SUBSTITUTED=1', () => {
+    const out = stampEnvMetadata(baseDraft({ kind: 'step.research' }), {
+      CRUMB_ADAPTER_SUBSTITUTED: '1',
+    });
+    expect(out.metadata?.adapter_substituted).toBe(true);
+  });
+
+  it('stamps intended_model from CRUMB_INTENDED_MODEL', () => {
+    const out = stampEnvMetadata(baseDraft({ kind: 'step.judge' }), {
+      CRUMB_INTENDED_MODEL: 'gemini-3.1-pro-preview',
+    });
+    expect(out.metadata?.intended_model).toBe('gemini-3.1-pro-preview');
+  });
+
+  it('does NOT stamp adapter_substituted when env is unset / not "1"', () => {
+    expect(stampEnvMetadata(baseDraft(), {}).metadata?.adapter_substituted).toBeUndefined();
+    expect(
+      stampEnvMetadata(baseDraft(), { CRUMB_ADAPTER_SUBSTITUTED: '0' }).metadata
+        ?.adapter_substituted,
+    ).toBeUndefined();
+  });
+
+  it('does NOT overwrite actor-supplied adapter_substituted / intended_model', () => {
+    const out = stampEnvMetadata(
+      baseDraft({
+        kind: 'note',
+        metadata: { adapter_substituted: false, intended_model: 'actor-set' },
+      }),
+      {
+        CRUMB_ADAPTER_SUBSTITUTED: '1',
+        CRUMB_INTENDED_MODEL: 'env-value',
+      },
+    );
+    expect(out.metadata?.adapter_substituted).toBe(false);
+    expect(out.metadata?.intended_model).toBe('actor-set');
+  });
 });
 
 function lineFor(obj: object): string {

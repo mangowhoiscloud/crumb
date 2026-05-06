@@ -115,6 +115,15 @@ export function buildAdapterEnv(req: SpawnRequest): NodeJS.ProcessEnv {
     // when the actor's draft doesn't set it (analogous to consumed
     // _intervene_ids). Closes the 0/2 step.socratic + step.concept gap.
     ...(req.wakeEventId ? { CRUMB_WAKE_EVENT_ID: req.wakeEventId } : {}),
+    // PR-SubstitutionEnv (2026-05-06) — propagate adapter substitution flag
+    // + intended model so the subprocess's stampEnvMetadata can stamp them
+    // on every actor-emit event. Pre-PR only dispatcher-emit events
+    // (wake/stop/dispatch.spawn note/tool.call) carried these; actor-emit
+    // events (step.research / step.judge / build / handoff.requested) lost
+    // the flag, causing Studio's NodeInspector chip to flicker on/off as
+    // the latest event alternated between dispatcher and actor sources.
+    ...(req.adapterSubstituted ? { CRUMB_ADAPTER_SUBSTITUTED: '1' } : {}),
+    ...(req.intendedModel ? { CRUMB_INTENDED_MODEL: req.intendedModel } : {}),
   };
 }
 

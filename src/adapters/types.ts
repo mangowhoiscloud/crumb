@@ -176,6 +176,27 @@ export interface SpawnRequest {
    * surfacing the URLs to the LLM, not deduplication.
    */
   videoRefs?: string[];
+  /**
+   * PR-SubstitutionEnv (2026-05-06) — true when the dispatcher swapped
+   * the configured adapter (provider-disabled gate / health probe /
+   * circuit-OPEN reducer override). Forwarded as
+   * `CRUMB_ADAPTER_SUBSTITUTED=1` so the subprocess's `crumb event`
+   * stampEnvMetadata stamps `metadata.adapter_substituted=true` on
+   * every actor-emit event (step.research, step.judge, build,
+   * handoff.requested, etc.). Pre-PR only dispatcher-emit events
+   * (wake/stop/dispatch.spawn note/tool.call) carried the flag, so
+   * Studio's NodeInspector chip flickered when the latest event
+   * alternated between dispatcher-emit and actor-emit.
+   */
+  adapterSubstituted?: boolean;
+  /**
+   * PR-SubstitutionEnv (2026-05-06) — when adapterSubstituted is true,
+   * this carries the binding's original (configured) model so the
+   * subprocess can stamp `metadata.intended_model` alongside the actual
+   * model. OTel `gen_ai.request.model` semantics: the request specified
+   * one model, the subprocess ran on another.
+   */
+  intendedModel?: string;
 }
 
 export interface SpawnResult {
