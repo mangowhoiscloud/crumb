@@ -40,6 +40,7 @@ import {
   primeAdapterHealthCacheForTest,
   resetAdapterHealthCache,
 } from '../helpers/adapter-health.js';
+import { primeCodexPlanForTest, resetCodexAuthCacheForTest } from '../helpers/codex-auth.js';
 import type { Message } from '../protocol/types.js';
 import { TEST_MODELS } from '../test-helpers/providers.js';
 
@@ -346,6 +347,102 @@ describe('dispatcher usage forwarding', () => {
     expect(stop?.metadata?.provider).toBe('anthropic');
   });
 
+  // PR-CodexPlanGate (2026-05-07) — Codex plan-tier model gating. The
+  // dispatcher reads `~/.codex/auth.json` plan via probeCodexPlan + matches
+  // against checkCodexModelCompat; incompatible (model, plan) pairs get
+  // substituted to claude-local with kind=audit BEFORE the LLM spawn. This
+  // guards against the session-01KQYX8VPWXX7G5CZ2SYTFGJVK incident where
+  // builder spawned on codex-local with gpt-5.5-codex against a ChatGPT
+  // Pro Lite account → 400 error 3× → circuit OPEN → wedge.
+  describe('codex plan-tier model gate (PR-CodexPlanGate)', () => {
+    it('codex-local + prolite + gpt-5.5-codex → substituted to claude-local with kind=audit body=codex_plan_model_incompatible', async () => {
+      // Stub adapter that pretends to be claude-local (so the substitution
+      // target resolves). codex-local registration is implicit — gate
+      // detects mismatch BEFORE registry.get(adapterId) on the substituted
+      // adapter, so we just need the swap target installed.
+      class StubClaudeLocal implements Adapter {
+        readonly id = 'claude-local';
+        async health(): Promise<{ ok: boolean }> {
+          return { ok: true };
+        }
+        async spawn(): Promise<SpawnResult> {
+          return { exitCode: 0, stdout: '', stderr: '', durationMs: 1 };
+        }
+      }
+      const adapter = new StubClaudeLocal();
+      const deps = await makeTimeoutDeps(adapter, 1000);
+      // Bind builder to codex with gpt-5.5-codex (the incident shape).
+      deps.preset = {
+        actors: {
+          builder: {
+            harness: 'codex',
+            provider: 'openai',
+            model: 'gpt-5.5-codex',
+            sandwich: 'agents/builder.md',
+          },
+        },
+      } as unknown as typeof deps.preset;
+      // Probe healthy + plan='prolite' (the disallowed combo).
+      resetAdapterHealthCache();
+      primeAdapterHealthCacheForTest('codex-local', { healthy: true, reason: 'test-fixture' });
+      resetCodexAuthCacheForTest();
+      primeCodexPlanForTest('prolite');
+
+      await dispatch({ ...spawnEffect, adapter: 'codex-local' }, deps);
+
+      const events = await readEvents(deps.transcriptPath);
+      const audit = events.find(
+        (e) => e.kind === 'audit' && /codex_plan_model_incompatible/.test(e.body ?? ''),
+      );
+      expect(audit, 'codex_plan_model_incompatible audit not emitted').toBeDefined();
+      expect(audit?.body).toContain("'gpt-5.5-codex'");
+      expect(audit?.body).toContain("'prolite'");
+      expect(audit?.metadata?.adapter_substituted).toBe(true);
+      // The actual spawn must have run on claude-local (not codex).
+      const wake = events.find((e) => e.kind === 'agent.wake');
+      expect(wake?.metadata?.harness).toBe('claude-code');
+    });
+
+    it('codex-local + apikey + gpt-5.5-codex → no substitution (apikey allows codex-tuned)', async () => {
+      class StubCodex implements Adapter {
+        readonly id = 'codex-local';
+        async health(): Promise<{ ok: boolean }> {
+          return { ok: true };
+        }
+        async spawn(): Promise<SpawnResult> {
+          return { exitCode: 0, stdout: '', stderr: '', durationMs: 1 };
+        }
+      }
+      const adapter = new StubCodex();
+      const deps = await makeTimeoutDeps(adapter, 1000);
+      deps.preset = {
+        actors: {
+          builder: {
+            harness: 'codex',
+            provider: 'openai',
+            model: 'gpt-5.5-codex',
+            sandwich: 'agents/builder.md',
+          },
+        },
+      } as unknown as typeof deps.preset;
+      resetAdapterHealthCache();
+      primeAdapterHealthCacheForTest('codex-local', { healthy: true, reason: 'test-fixture' });
+      resetCodexAuthCacheForTest();
+      primeCodexPlanForTest('apikey');
+
+      await dispatch({ ...spawnEffect, adapter: 'codex-local' }, deps);
+
+      const events = await readEvents(deps.transcriptPath);
+      const audit = events.find(
+        (e) => e.kind === 'audit' && /codex_plan_model_incompatible/.test(e.body ?? ''),
+      );
+      expect(audit).toBeUndefined();
+      // Spawn ran on codex-local (no substitution).
+      const wake = events.find((e) => e.kind === 'agent.wake');
+      expect(wake?.metadata?.harness).toBe('codex');
+    });
+  });
+
   // PR-Tier2-Drift-Consolidation (2026-05-06) — inferBindingFromAdapter
   // was a 5-case switch with hardcoded provider+model strings that mirrored
   // HARNESS_DEFAULT_MODEL in preset-loader.ts. Post-PR they share one SoT.
@@ -391,6 +488,13 @@ describe('dispatcher usage forwarding', () => {
       // healthy. claude-local + mock skip the probe entirely (live.ts:296).
       resetAdapterHealthCache();
       primeAdapterHealthCacheForTest(adapterId, { healthy: true, reason: 'test-fixture' });
+      // PR-CodexPlanGate (2026-05-07) — prime codex plan as null so the gate
+      // is opt-in (matches "no ~/.codex/auth.json" runtime case). Without
+      // this, the dispatcher would read the host machine's actual auth.json
+      // and might restrict gpt-5.5-codex on prolite plans → substitution
+      // path triggers, registry doesn't have claude-local for the swap.
+      resetCodexAuthCacheForTest();
+      primeCodexPlanForTest(null);
       await dispatch({ ...spawnEffect, adapter: adapterId }, deps);
       const events = await readEvents(deps.transcriptPath);
       const wake = events.find((e) => e.kind === 'agent.wake');

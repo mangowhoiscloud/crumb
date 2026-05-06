@@ -17,6 +17,7 @@ import { runQaCheckEffect } from './qa-runner.js';
 import type { ActorBinding, Harness, PresetSpec } from './preset-loader.js';
 import { HARNESS_DEFAULT_MODEL } from './preset-loader.js';
 import { probeAdapter } from '../helpers/adapter-health.js';
+import { checkCodexModelCompat, probeCodexPlan } from '../helpers/codex-auth.js';
 
 /**
  * v0.2.0 budget guardrail (autoresearch P3): an individual spawn cannot run
@@ -365,6 +366,62 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
           });
           adapterId = 'claude-local';
           adapterSubstituted = true;
+        }
+      }
+
+      // PR-CodexPlanGate (2026-05-07) — Codex plan-tier model gating. After
+      // the binary/auth probe passes, check if the model that WILL be
+      // invoked is compatible with the user's ChatGPT plan tier. ChatGPT
+      // Pro Lite + free plans REJECT `gpt-5.5-codex` (and `gpt-5-codex`)
+      // with a 400 invalid_request_error at spawn time:
+      //   "The 'gpt-5.5-codex' model is not supported when using Codex
+      //    with a ChatGPT account."
+      // Pre-PR this hit the LLM spawn 3× before circuit-OPEN tripped —
+      // session 01KQYX8VPWXX7G5CZ2SYTFGJVK wedged exactly this way. Now
+      // we read the plan tier from `~/.codex/auth.json` (same source
+      // Studio doctor.ts uses), match against a known-restriction
+      // table (codex-tuned models require apikey/pro/plus/enterprise/team),
+      // and substitute claude-local with a clear audit reason BEFORE
+      // wasting a spawn.
+      //
+      // Model resolution mirrors the later `spawnModel` derivation
+      // (line ~510): binding.model > inferBindingFromAdapter fallback.
+      // We can't reference `spawnModel` directly because it's computed
+      // after this gate in the dispatch flow.
+      //
+      // Skipped when adapter has already been substituted (no point
+      // checking compat for the new claude-local), when no model is
+      // resolvable, or when the auth probe returned no plan signal
+      // (handled inside checkCodexModelCompat — null plan = ok=true).
+      if (adapterId === 'codex-local' && !adapterSubstituted) {
+        const probedModel = binding?.model ?? inferBindingFromAdapter('codex-local')?.model ?? null;
+        if (probedModel) {
+          const plan = probeCodexPlan();
+          const compat = checkCodexModelCompat(probedModel, plan);
+          if (!compat.ok) {
+            await deps.writer.append({
+              session_id: deps.sessionId,
+              from: 'system',
+              kind: 'audit',
+              body: `codex_plan_model_incompatible: ${compat.reason} — substituting claude-local for actor ${effect.actor}.`,
+              data: {
+                actor: effect.actor,
+                configured_adapter: adapterId,
+                substituting_adapter: 'claude-local',
+                configured_model: probedModel,
+                detected_plan: plan,
+                reason: compat.reason,
+              },
+              metadata: {
+                deterministic: true,
+                tool: 'codex-plan-gate@v1',
+                adapter_substituted: true,
+                audit_violations: ['codex_plan_model_incompatible'],
+              },
+            });
+            adapterId = 'claude-local';
+            adapterSubstituted = true;
+          }
         }
       }
       const baseSandwichPath = effect.sandwich_path
