@@ -69,12 +69,13 @@ const SYSTEM_FALLBACK: AmbientContext = {
 
 /**
  * Default model per harness — used when ambient model unknown. Exported
- * (PR-Tier2-Drift-Consolidation 2026-05-06) so `src/dispatcher/live.ts`'s
+ * (PR-Tier2 2026-05-06) so `src/dispatcher/live.ts`'s
  * `inferBindingFromAdapter` can derive its (provider, model) defaults
- * from the same SoT instead of duplicating the table. Pre-PR the two
- * tables drifted silently — drift surfaced only when a real session
- * stamped inconsistent metadata across agent.wake / agent.stop /
- * tool.call. Now: change this table → both call paths track.
+ * from the same SoT instead of duplicating the table. PR-Tier3
+ * (2026-05-06) extends consumers to adapter modules (gemini-sdk, mock)
+ * for harness/provider/model metadata stamping. Single SoT for the
+ * harness × default-model table — change here propagates to ambient
+ * resolve, dispatcher fallback stamp, and adapter-local stamp.
  */
 export const HARNESS_DEFAULT_MODEL: Record<Harness, { provider: Provider; model: string }> = {
   'claude-code': { provider: 'anthropic', model: 'claude-sonnet-4-6' },
