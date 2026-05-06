@@ -76,10 +76,62 @@ export const PERSISTENCE_PROFILES: readonly PersistenceProfile[] = [
 export const isPersistenceProfile = (v: unknown): v is PersistenceProfile =>
   typeof v === 'string' && (PERSISTENCE_PROFILES as readonly string[]).includes(v);
 
+/**
+ * PR-OptB-ResearchPlan (2026-05-06) — Magentic-One Task Ledger pattern.
+ * Pre-committed research plan emitted by planner-lead Phase 1.5 (after Stage 1
+ * video-extraction completes). Stage 2 researcher executes ONLY this plan;
+ * anti-deception Rule 6 enforces evidence_refs ⊆ allowed-sources.
+ *
+ * Frontier grounding: Magentic-One (arXiv 2411.04468 §3.1) Task Ledger +
+ * Progress Ledger split. TradingAgents §4.1-4.2 structured comm. LangGraph
+ * explicit state machine. Anthropic 2025 "subagent output to a filesystem,
+ * only lightweight references passed to coordinator". OpenAI Codex
+ * subagents max_threads/max_depth/job_max_runtime_seconds.
+ */
+export interface ResearchPlan {
+  /** Plan event id (kind=step.research_plan emitter id). Replay anchor. */
+  plan_id: string;
+  /** Named-game lock-in target — null when goal cited no proper-noun game. */
+  named_game: string | null;
+  /** ID of the step.research.video event that grounds the named-game lock-in (Stage 1 evidence). */
+  named_game_evidence_ref: string | null;
+  /** Allowed web search items. Researcher Stage 2 may issue ONLY these queries. */
+  web_searches: Array<{
+    /** Authoritative source domain (namu.wiki / youtube / wikipedia / fandom / steampowered / etc.) */
+    domain: string;
+    /** Query string. Researcher's actual call must contain this as substring. */
+    query: string;
+    /** Cap on results pulled from this query. */
+    max_hits: number;
+  }>;
+  /** Allowed wiki pages — `[[wiki-name]]§anchor` format. */
+  wiki_reads: string[];
+  /** Outcome predicate — when the researcher Stage 2 may stop synthesizing. */
+  stop_when: {
+    reference_games: number;
+    design_lessons: number;
+    /** ">=N" string — anti-deception Rule 6 parses this. */
+    evidence_refs_per_lesson: string;
+    named_game_weight_in_first_ref: string;
+  };
+  /** Hard caps to prevent overage even if researcher mis-reads stop_when. */
+  budget: {
+    max_total_searches: number;
+    max_total_reads: number;
+  };
+}
+
 export interface TaskLedger {
   facts: TaskFact[];
   goal: string | null;
   acceptance_criteria: string[];
+  /**
+   * PR-OptB-ResearchPlan (2026-05-06) — Stage 1.5 plan stash. Set on
+   * kind=step.research_plan from planner-lead; consumed by anti-deception
+   * Rule 6 at judge.score time + carried into the researcher Stage 2 spawn
+   * effect's sandwich_appends. Undefined for text-only sessions (no Stage 1).
+   */
+  research_plan?: ResearchPlan;
   /**
    * v0.3.5 — deterministic AC predicates compiled by planner-lead at spec-seal.
    * The dispatcher's `qa-runner` passes these to `runQaCheck` so the AC layer
@@ -181,6 +233,15 @@ export interface ProgressLedger {
   phase_b_spec_seen: boolean;
   phase_b_handoff_to_builder_seen: boolean;
   /**
+   * PR-OptB-ResearchPlan (2026-05-06) — true between Stage 1 video-extraction
+   * complete handoff and the planner-lead Phase 1.5 spawn that emits
+   * step.research_plan. Reducer flips back to false on receiving the plan.
+   * Surface for the dispatcher to inject `phase_hint='research-plan'` into
+   * the planner-lead spawn so its sandwich knows to emit the plan instead
+   * of step.design / spec.
+   */
+  phase_b_pending_research_plan: boolean;
+  /**
    * v0.5 PR-Inbox-Console — Tier 3 pairing buffer. Reducer pushes the id of
    * every `user.intervene/pause/resume/approve/veto` event here; dispatcher
    * drains the list at the next spawn-start and stamps
@@ -248,6 +309,15 @@ export interface CrumbState {
    */
   research_video_evidence_ids: string[];
   /**
+   * PR-OptB-ResearchPlan (2026-05-06) — flat union of evidence_refs the
+   * latest kind=step.research event cited (across reference_games[] and
+   * design_lessons[]). Drives anti-deception Rule 11
+   * (research_plan_violation) at judge.score time without re-walking the
+   * transcript. Empty until the first step.research arrives; updated on
+   * each subsequent step.research (last-emit wins).
+   */
+  last_research_evidence_refs_cited: string[];
+  /**
    * Whether the session's `kind=goal` carried `data.video_refs: string[]` with
    * at least one entry. Set in the goal reducer case; consumed by
    * `pickAdapter('researcher')` to route the spawn:
@@ -314,12 +384,14 @@ export const initialState = (sessionId: string): CrumbState => ({
     phase_b_step_design_seen: false,
     phase_b_spec_seen: false,
     phase_b_handoff_to_builder_seen: false,
+    phase_b_pending_research_plan: false,
     pending_intervene_ids: [],
   },
   last_message: null,
   last_qa_result: null,
   last_builder_provider: null,
   research_video_evidence_ids: [],
+  last_research_evidence_refs_cited: [],
   goal_has_video_refs: false,
   goal_video_refs: [],
   done: false,

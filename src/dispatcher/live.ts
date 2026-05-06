@@ -386,9 +386,33 @@ export async function dispatch(effect: Effect, deps: DispatcherDeps): Promise<vo
       // Wiki: [[bagelcode-scoring-ratchet-frontier-2026-05-02]] §6 G-C.
       const lengthAppends =
         effect.actor === 'verifier' ? await buildLengthContextAppends(deps.sessionDir) : [];
+      // PR-OptB-ResearchPlan (2026-05-06) — phase_hint='research-plan' marks
+      // the planner-lead spawn as Phase 1.5 (research_plan emission). Inject
+      // a top-of-sandwich marker the planner.md sandwich's Phase 1.5 § keys
+      // off, so the LLM dispatches into "emit step.research_plan only" mode
+      // instead of the default Socratic+Concept (Phase A) / Design+Spec
+      // (Phase B) flow. Pure documentation hint — no behavior gate beyond
+      // the sandwich text itself.
+      const phaseHintAppends =
+        effect.phase_hint === 'research-plan'
+          ? [
+              {
+                source_id: 'dispatcher:phase-hint',
+                text:
+                  '\n\n## Phase 1.5 ACTIVE — emit step.research_plan only\n\n' +
+                  'The reducer set `phase_hint=research-plan` on this spawn ' +
+                  'because Stage 1 video-extraction is complete and the ' +
+                  'researcher Stage 2 needs a deterministic plan to execute. ' +
+                  'See planner-lead.md "Phase 1.5" § for the emit format. ' +
+                  'Do NOT emit step.design / spec / handoff(to=builder) on ' +
+                  'this spawn — that is Phase B which fires AFTER the ' +
+                  'researcher returns step.research grounded in the plan.',
+              },
+            ]
+          : [];
       const sandwichPath = await assembleSandwich({
         baseSandwichPath,
-        appends: [...lengthAppends, ...(effect.sandwich_appends ?? [])],
+        appends: [...lengthAppends, ...phaseHintAppends, ...(effect.sandwich_appends ?? [])],
         sessionDir: deps.sessionDir,
         actor: effect.actor,
         repoRoot: deps.repoRoot,

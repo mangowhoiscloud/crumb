@@ -86,6 +86,17 @@ export interface SpawnEffect {
    * undefined for non-video runs (text-only research path).
    */
   video_refs?: string[];
+  /**
+   * PR-OptB-ResearchPlan (2026-05-06) — phase routing hint for the
+   * planner-lead actor. When 'research-plan', the dispatcher prepends a
+   * marker to the assembled sandwich so the planner LLM dispatches into
+   * Phase 1.5 (emit step.research_plan only) instead of the default
+   * Phase A (Socratic+Concept) / Phase B (Design+Spec) flow. Set by the
+   * reducer's `handoff(stage='video-extraction-complete')` branch; pure
+   * documentation hint, has no behavior effect outside the planner-lead
+   * sandwich.
+   */
+  phase_hint?: 'research-plan';
 }
 
 export interface AppendEffect {

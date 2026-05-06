@@ -40,6 +40,11 @@ export type Kind =
   | 'step.concept'
   | 'step.research'
   | 'step.research.video'
+  // PR-OptB-ResearchPlan (2026-05-06) — Magentic-One Task Ledger pattern.
+  // planner-lead Phase 1.5 emits one of these after Stage 1 video-extraction
+  // completes; researcher Stage 2 executes ONLY the plan. Anti-deception
+  // Rule 11 (research_plan_violation) enforces evidence_refs ⊆ plan sources.
+  | 'step.research_plan'
   | 'step.design'
   | 'step.judge'
   // user intervention

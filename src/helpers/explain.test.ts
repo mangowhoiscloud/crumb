@@ -3,15 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { KIND_REGISTRY, explainKind, formatExplain } from './explain.js';
 
 describe('KIND_REGISTRY coverage', () => {
-  it('covers every Kind in the union (36 after v0.5 PR-Inbox-Console)', () => {
-    // 36 = 4 system + 10 workflow + 2 dialogue + 6 step + 5 user + 2 handoff + 5 meta + 1 version + 1 ack.
-    // v0.5 PR-Inbox-Console re-introduced `ack` (Tier 1 of the 3-tier ack model)
-    // — pruned in PR-Prune-1 because nothing emitted it; now reducer emits one
-    // for every user.* event with metadata.ack_for so the studio inbox panel
-    // can show an immediate tick under the user line. agent.thought_summary
+  it('covers every Kind in the union (37 after PR-OptB-ResearchPlan)', () => {
+    // 37 = 4 system + 10 workflow + 2 dialogue + 7 step + 5 user + 2 handoff + 5 meta + 1 version + 1 ack.
+    // PR-OptB-ResearchPlan (2026-05-06): +step.research_plan (Magentic-One Task
+    // Ledger pattern, planner-lead Phase 1.5 emit). v0.5 PR-Inbox-Console
+    // re-introduced `ack` (Tier 1 of the 3-tier ack model). agent.thought_summary
     // kept for verifier input filtering; tool.call/tool.result kept as the
     // dispatcher's stream-json tap pair (live.ts:322 emits tool.call).
-    expect(Object.keys(KIND_REGISTRY)).toHaveLength(36);
+    expect(Object.keys(KIND_REGISTRY)).toHaveLength(37);
     const required = [
       'qa.result',
       'judge.score',

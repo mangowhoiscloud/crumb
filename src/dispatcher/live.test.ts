@@ -481,6 +481,74 @@ describe('dispatcher usage forwarding', () => {
     expect(wake?.metadata?.intended_model).toBeUndefined();
   });
 
+  // PR-OptB-ResearchPlan + Hardening (2026-05-06) — `phase_hint='research-plan'`
+  // prepends a `## Phase 1.5 ACTIVE` marker to the assembled sandwich so
+  // planner-lead dispatches into the research_plan emission path. Without this
+  // the LLM reads the default Phase A (Socratic+Concept) flow even when the
+  // reducer routed to it post-Stage-1. The marker is plain markdown — it has
+  // no behavior gate beyond what the planner-lead.md sandwich does with it.
+  it('PR-OptB-ResearchPlan: phase_hint=research-plan injects ## Phase 1.5 ACTIVE marker into assembled sandwich', async () => {
+    let captured: SpawnRequest | null = null;
+    class PlannerCaptureAdapter implements Adapter {
+      readonly id = 'claude-local';
+      async health(): Promise<{ ok: boolean }> {
+        return { ok: true };
+      }
+      async spawn(req: SpawnRequest): Promise<SpawnResult> {
+        captured = req;
+        return { exitCode: 0, stdout: '', stderr: '', durationMs: 5 };
+      }
+    }
+    const adapter = new PlannerCaptureAdapter();
+    const deps = await makeTimeoutDeps(adapter, 1000);
+    // Provide a planner-lead sandwich so assembleSandwich doesn't fail.
+    await writeFile(
+      resolve(deps.repoRoot, 'agents', 'planner-lead.md'),
+      '# stub planner-lead sandwich\n',
+    );
+    await dispatch(
+      {
+        type: 'spawn',
+        actor: 'planner-lead',
+        adapter: 'claude-local',
+        phase_hint: 'research-plan',
+      },
+      deps,
+    );
+
+    expect(captured).not.toBeNull();
+    const assembled = await readFile(captured!.sandwichPath, 'utf-8');
+    expect(assembled).toContain('## Phase 1.5 ACTIVE — emit step.research_plan only');
+    expect(assembled).toContain('Do NOT emit step.design / spec');
+    // Base sandwich text is still present (the marker is appended, not a replace).
+    expect(assembled).toContain('# stub planner-lead sandwich');
+  });
+
+  it('PR-OptB-ResearchPlan: no phase_hint → no Phase 1.5 marker (default Phase A/B path)', async () => {
+    let captured: SpawnRequest | null = null;
+    class CaptureAdapter implements Adapter {
+      readonly id = 'claude-local';
+      async health(): Promise<{ ok: boolean }> {
+        return { ok: true };
+      }
+      async spawn(req: SpawnRequest): Promise<SpawnResult> {
+        captured = req;
+        return { exitCode: 0, stdout: '', stderr: '', durationMs: 5 };
+      }
+    }
+    const adapter = new CaptureAdapter();
+    const deps = await makeTimeoutDeps(adapter, 1000);
+    await writeFile(
+      resolve(deps.repoRoot, 'agents', 'planner-lead.md'),
+      '# stub planner-lead sandwich\n',
+    );
+    await dispatch({ type: 'spawn', actor: 'planner-lead', adapter: 'claude-local' }, deps);
+
+    expect(captured).not.toBeNull();
+    const assembled = await readFile(captured!.sandwichPath, 'utf-8');
+    expect(assembled).not.toContain('Phase 1.5 ACTIVE');
+  });
+
   // PR-SubstitutionStamp-spawnArgs (2026-05-06) — same flag also rewires the
   // SpawnRequest harness/provider/model so the subprocess's CRUMB_* env vars
   // reflect the actual adapter (not binding intent). Pre-PR wake/stop were

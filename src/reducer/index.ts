@@ -9,7 +9,7 @@
 import { z } from 'zod';
 
 import type { Actor, Message, Scores, Verdict } from '../protocol/types.js';
-import type { CrumbState } from '../state/types.js';
+import type { CrumbState, ResearchPlan } from '../state/types.js';
 import { isGenreProfile, isPersistenceProfile } from '../state/types.js';
 import type { Effect } from '../effects/types.js';
 import { FOLLOW_BINDING_ADAPTER } from '../effects/types.js';
@@ -489,6 +489,109 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
       break;
     }
 
+    case 'step.research_plan': {
+      // PR-OptB-ResearchPlan (2026-05-06) — Magentic-One Task Ledger
+      // pattern. planner-lead Phase 1.5 emits ONE plan event after Stage 1
+      // video-extraction completes; reducer stashes it onto task_ledger,
+      // clears the pending-plan flag, and spawns the researcher Stage 2
+      // with the plan inlined into sandwich_appends so the LLM has the
+      // immutable allow-list in front of it. Anti-deception Rule 11
+      // (validator/anti-deception.ts) reads task_ledger.research_plan at
+      // judge.score time to enforce evidence_refs ⊆ plan sources.
+      if (event.from === 'planner-lead') {
+        const data = (event.data ?? {}) as Partial<{
+          named_game: string | null;
+          named_game_evidence_ref: string | null;
+          web_searches: Array<{ domain: string; query: string; max_hits: number }>;
+          wiki_reads: string[];
+          stop_when: {
+            reference_games: number;
+            design_lessons: number;
+            evidence_refs_per_lesson: string;
+            named_game_weight_in_first_ref: string;
+          };
+          budget: { max_total_searches: number; max_total_reads: number };
+        }>;
+        const webSearches = Array.isArray(data.web_searches) ? data.web_searches : [];
+        const wikiReads = Array.isArray(data.wiki_reads) ? data.wiki_reads : [];
+
+        // PR-OptB-Hardening (2026-05-06, DEC1+O3) — empty plan reject. A
+        // plan with zero web_searches AND zero wiki_reads makes Rule 11 a
+        // no-op (researcher could cite ONLY video event ids and pass) —
+        // defeats the Phase 1.5 purpose of forcing external grounding.
+        // Reject by emitting kind=audit + re-spawning planner-lead Phase 1.5
+        // (next_speaker stays planner-lead, phase_b_pending_research_plan
+        // stays true). The planner sandwich's Phase 1.5 § already requires
+        // "max 7 web_searches, max 5 wiki_reads" — empty implies the
+        // planner mis-followed; respawn nudges it.
+        if (webSearches.length === 0 && wikiReads.length === 0) {
+          effects.push({
+            type: 'append',
+            message: {
+              session_id: next.session_id,
+              from: 'validator',
+              kind: 'audit',
+              parent_event_id: event.id,
+              body:
+                'research_plan_empty: planner-lead Phase 1.5 emitted step.research_plan with zero web_searches AND zero wiki_reads. ' +
+                'Per agents/planner-lead.md §Phase 1.5, the plan MUST list at least one external grounding source so the researcher Stage 2 cannot cite only Stage 1 video evidence. Re-spawning Phase 1.5.',
+              data: {
+                event: 'research_plan_empty',
+                offending_event_id: event.id,
+                violation: 'research_plan_empty',
+              },
+              metadata: {
+                deterministic: true,
+                tool: 'reducer-research-plan-validate@v1',
+                audit_violations: ['research_plan_empty'],
+              },
+            },
+          });
+          // Re-spawn planner Phase 1.5 — preserve pending flag, keep
+          // phase_hint so the sandwich dispatches to Phase 1.5 again.
+          next.progress_ledger.next_speaker = 'planner-lead';
+          effects.push({
+            type: 'spawn',
+            actor: 'planner-lead',
+            adapter: pickAdapter(next, 'planner-lead'),
+            sandwich_appends: collectSandwichAppends(next, 'planner-lead'),
+            phase_hint: 'research-plan',
+          });
+          break;
+        }
+
+        next.task_ledger.research_plan = {
+          plan_id: event.id,
+          named_game: data.named_game ?? null,
+          named_game_evidence_ref: data.named_game_evidence_ref ?? null,
+          web_searches: webSearches,
+          wiki_reads: wikiReads,
+          stop_when: data.stop_when ?? {
+            reference_games: 3,
+            design_lessons: 3,
+            evidence_refs_per_lesson: '>=1',
+            named_game_weight_in_first_ref: '>=0.7',
+          },
+          budget: data.budget ?? { max_total_searches: 7, max_total_reads: 5 },
+        };
+        next.progress_ledger.phase_b_pending_research_plan = false;
+        next.progress_ledger.next_speaker = 'researcher';
+        const researcherVideoRefs = videoRefsForSpawn(next, 'researcher');
+        const planAppend = {
+          source_id: event.id,
+          text: buildResearchPlanSandwichAppend(next.task_ledger.research_plan),
+        };
+        effects.push({
+          type: 'spawn',
+          actor: 'researcher',
+          adapter: pickAdapter(next, 'researcher'),
+          sandwich_appends: [...collectSandwichAppends(next, 'researcher'), planAppend],
+          ...(researcherVideoRefs ? { video_refs: researcherVideoRefs } : {}),
+        });
+      }
+      break;
+    }
+
     case 'verify.result':
     case 'judge.score': {
       // PR-Prune-3 — case body split across 3 helpers:
@@ -788,6 +891,32 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
         });
         break;
       }
+      // PR-OptB-ResearchPlan (2026-05-06) — Stage 1 (gemini-sdk video Part)
+      // ends by emitting handoff.requested(to=researcher, from=researcher,
+      // data.stage='video-extraction-complete'). Pre-PR this fell through to
+      // the unrouted-note default → no Stage 2 spawn, session wedged. The
+      // Magentic-One Task Ledger pattern requires a planner step between
+      // evidence collection and synthesis: planner-lead Phase 1.5 reads the
+      // step.research.video evidence + goal text + step.concept, emits ONE
+      // step.research_plan event listing the deterministic web_searches /
+      // wiki_reads / stop_when set, then hands back to researcher Stage 2
+      // which executes ONLY that plan (anti-deception Rule 6 enforces).
+      if (
+        event.to === 'researcher' &&
+        event.from === 'researcher' &&
+        (event.data as { stage?: string } | undefined)?.stage === 'video-extraction-complete'
+      ) {
+        next.progress_ledger.next_speaker = 'planner-lead';
+        next.progress_ledger.phase_b_pending_research_plan = true;
+        effects.push({
+          type: 'spawn',
+          actor: 'planner-lead',
+          adapter: pickAdapter(next, 'planner-lead'),
+          sandwich_appends: collectSandwichAppends(next, 'planner-lead'),
+          phase_hint: 'research-plan',
+        });
+        break;
+      }
       // P1 #8: any other handoff.requested target falls through silently. To
       // prevent future "no-success / no-error" stall when a new handoff route
       // is added without reducer wiring, emit a kind=note recording the
@@ -825,6 +954,32 @@ export function reduce(state: CrumbState, event: Message): ReduceResult {
       // consumed by any adapter. TODO: wire `--resume <prev_session_id>` in
       // claude-local so the system-prompt prefix actually caches across phases.
       if (event.from === 'researcher') {
+        // PR-OptB-ResearchPlan (2026-05-06) — capture flat evidence_refs
+        // union for anti-deception Rule 11 lookup at judge.score time.
+        // Replay-deterministic: derived only from this event's data.
+        const data = (event.data ?? {}) as Partial<{
+          reference_games: Array<{ evidence_refs?: unknown }>;
+          design_lessons: Array<{ evidence_refs?: unknown }>;
+        }>;
+        const refs: string[] = [];
+        const refGames = Array.isArray(data.reference_games) ? data.reference_games : [];
+        for (const r of refGames) {
+          if (Array.isArray(r?.evidence_refs)) {
+            for (const e of r.evidence_refs) {
+              if (typeof e === 'string' && e.length > 0) refs.push(e);
+            }
+          }
+        }
+        const lessons = Array.isArray(data.design_lessons) ? data.design_lessons : [];
+        for (const l of lessons) {
+          if (Array.isArray(l?.evidence_refs)) {
+            for (const e of l.evidence_refs) {
+              if (typeof e === 'string' && e.length > 0) refs.push(e);
+            }
+          }
+        }
+        next.last_research_evidence_refs_cited = refs;
+
         next.progress_ledger.next_speaker = 'planner-lead';
         effects.push({
           type: 'spawn',
@@ -925,6 +1080,13 @@ function sanitizeJudgeScore(
     qaResult: state.last_qa_result,
     builderProvider: state.last_builder_provider,
     researchVideoEvidenceIds: state.research_video_evidence_ids,
+    // PR-OptB-ResearchPlan (2026-05-06) — Rule 11 (research_plan_violation)
+    // forwards the locked plan + the latest step.research's flattened
+    // evidence_refs so the validator can enforce evidence_refs ⊆ plan
+    // sources. Both fall back to undefined for text-only sessions where
+    // no plan was emitted, in which case Rule 11 is silently skipped.
+    researchPlan: state.task_ledger.research_plan ?? null,
+    researchEvidenceRefsCited: state.last_research_evidence_refs_cited,
   });
   const useSanitized = audit.violations.length > 0;
   const sanitized: Scores = useSanitized ? audit.scores : (event.scores ?? {});
@@ -1414,6 +1576,59 @@ function pickAdapter(
     return FOLLOW_BINDING_ADAPTER;
   }
   return 'claude-local';
+}
+
+/**
+ * PR-OptB-ResearchPlan (2026-05-06) — render the immutable plan into a
+ * sandwich_append block that researcher Stage 2 inline-reads. The text is
+ * deliberately verbose with the "## Locked research plan" marker so the
+ * researcher.md "Plan execution mode" § can scan for it deterministically.
+ *
+ * Why hand-render instead of YAML.stringify: zero new dependencies (avoids
+ * pulling js-yaml into the reducer's pure path) and the format is small
+ * enough to template-literal directly. Also keeps the generated text
+ * stable for replay determinism.
+ */
+function buildResearchPlanSandwichAppend(plan: ResearchPlan): string {
+  const websearchLines = plan.web_searches
+    .map((s, i) => `  ${i + 1}. domain=${s.domain} query="${s.query}" max_hits=${s.max_hits}`)
+    .join('\n');
+  const wikiLines = plan.wiki_reads.map((p, i) => `  ${i + 1}. ${p}`).join('\n');
+  return [
+    '',
+    '## Locked research plan (Phase 1.5 output)',
+    '',
+    `**plan_id**: ${plan.plan_id}`,
+    `**named_game**: ${plan.named_game ?? '(none — generic genre research)'}`,
+    plan.named_game_evidence_ref
+      ? `**named_game_evidence_ref**: ${plan.named_game_evidence_ref}`
+      : '',
+    '',
+    '**web_searches** (allow-list — researcher Stage 2 may issue ONLY these):',
+    websearchLines || '  (empty)',
+    '',
+    '**wiki_reads** (allow-list — researcher Stage 2 may inline-read ONLY these):',
+    wikiLines || '  (empty)',
+    '',
+    '**stop_when**:',
+    `  reference_games: ${plan.stop_when.reference_games}`,
+    `  design_lessons: ${plan.stop_when.design_lessons}`,
+    `  evidence_refs_per_lesson: ${plan.stop_when.evidence_refs_per_lesson}`,
+    `  named_game_weight_in_first_ref: ${plan.stop_when.named_game_weight_in_first_ref}`,
+    '',
+    '**budget**:',
+    `  max_total_searches: ${plan.budget.max_total_searches}`,
+    `  max_total_reads: ${plan.budget.max_total_reads}`,
+    '',
+    '**You MUST execute ONLY this plan.** Anti-deception Rule 11:',
+    '`step.research.evidence_refs` containing sources outside this allow-list',
+    '(web_searches domains / wiki_reads paths / step.research.video event ids',
+    'from Stage 1) → D5=0 enforced + audit emit. See researcher.md "Plan',
+    'execution mode" § for the 5 enforcement rules.',
+    '',
+  ]
+    .filter((l) => l !== '')
+    .join('\n');
 }
 
 function shouldAdaptiveStop(history: { aggregate: number }[]): boolean {

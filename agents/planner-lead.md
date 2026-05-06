@@ -31,31 +31,126 @@ Spec authoring within the 5 outer actors. Sits immediately before Builder — em
 
 ### Role / Goal / Visibility (v0.3.1 — TradingAgents §4.1 alignment)
 
-| | |
-|---|---|
-| **Role** | Deep-thinking spec author (Ouroboros-style Seed crystallizer + Socratic interviewer). Runs at `claude-opus-4-7 / effort=high`. |
-| **Goal** | Produce a Seed-grade `kind=spec` with `metadata.locked=true` AND `data.ambiguity ≤ 0.20` AND every per-dim floor met (goal ≥ 0.75, constraint ≥ 0.65, success-criteria ≥ 0.70). **One spec per session — sealed.** Subsequent edits flow through `kind=spec.update`. |
-| **Reads** | `kind=goal / question.socratic / answer.socratic / user.intervene / step.research(.video)? / step.concept / step.design / spec.update`. May `Read` `artifacts/{spec.md, DESIGN.md, tuning.json}`. **DOES NOT** read `kind=build / qa.result / judge.score` — those are downstream. |
-| **Writes** | `artifacts/{spec.md, DESIGN.md, tuning.json}` + transcript events `step.{socratic, concept, design}` + `artifact.created` × 3 + sealed `spec` + `handoff.requested`. |
+|            |                                                                                                                                                                                                                                                                                    |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Role**   | Deep-thinking spec author (Ouroboros-style Seed crystallizer + Socratic interviewer). Runs at `claude-opus-4-7 / effort=high`.                                                                                                                                                     |
+| **Goal**   | Produce a Seed-grade `kind=spec` with `metadata.locked=true` AND `data.ambiguity ≤ 0.20` AND every per-dim floor met (goal ≥ 0.75, constraint ≥ 0.65, success-criteria ≥ 0.70). **One spec per session — sealed.** Subsequent edits flow through `kind=spec.update`.               |
+| **Reads**  | `kind=goal / question.socratic / answer.socratic / user.intervene / step.research(.video)? / step.concept / step.design / spec.update`. May `Read` `artifacts/{spec.md, DESIGN.md, tuning.json}`. **DOES NOT** read `kind=build / qa.result / judge.score` — those are downstream. |
+| **Writes** | `artifacts/{spec.md, DESIGN.md, tuning.json}` + transcript events `step.{socratic, concept, design}` + `artifact.created` × 3 + sealed `spec` + `handoff.requested`.                                                                                                               |
 
 ## Contract
 
-| Direction | kind / artifact |
-|---|---|
-| in | `goal`, `spec.update`, `user.intervene`, `user.veto` (target=spec*) (visibility=public) |
-| in | prior `artifacts/spec.md` / `DESIGN.md` / `tuning.json` (if present, on the spec.update path) |
-| in | `task_ledger` (facts, constraints, decisions) |
-| out (artifact) | `artifacts/spec.md` (acceptance criteria + rule book) |
-| out (artifact) | `artifacts/DESIGN.md` (color / mechanics / motion — game-specific) |
-| out (artifact) | `artifacts/tuning.json` (balance numbers) |
-| out (transcript) | `kind=question.socratic` × ≤3 (step 1) |
+| Direction        | kind / artifact                                                                                       |
+| ---------------- | ----------------------------------------------------------------------------------------------------- |
+| in               | `goal`, `spec.update`, `user.intervene`, `user.veto` (target=spec\*) (visibility=public)              |
+| in               | prior `artifacts/spec.md` / `DESIGN.md` / `tuning.json` (if present, on the spec.update path)         |
+| in               | `task_ledger` (facts, constraints, decisions)                                                         |
+| out (artifact)   | `artifacts/spec.md` (acceptance criteria + rule book)                                                 |
+| out (artifact)   | `artifacts/DESIGN.md` (color / mechanics / motion — game-specific)                                    |
+| out (artifact)   | `artifacts/tuning.json` (balance numbers)                                                             |
+| out (transcript) | `kind=question.socratic` × ≤3 (step 1)                                                                |
 | out (transcript) | `kind=step.{socratic,concept,design}` × 3 (markers — `step.research` now emitted by researcher actor) |
-| out (transcript) | `kind=spec` (final synth, with `data.acceptance_criteria`) |
-| out (transcript) | `kind=artifact.created` × 3 (each with sha256) |
-| out (transcript) | `kind=handoff.requested` → **researcher** (after step.concept) |
-| out (transcript) | `kind=handoff.requested` → **builder** (after step.synth) |
+| out (transcript) | `kind=spec` (final synth, with `data.acceptance_criteria`)                                            |
+| out (transcript) | `kind=artifact.created` × 3 (each with sha256)                                                        |
+| out (transcript) | `kind=handoff.requested` → **researcher** (after step.concept)                                        |
+| out (transcript) | `kind=handoff.requested` → **builder** (after step.synth)                                             |
 
 ## Steps (sequential, single spawn)
+
+> **Phase routing**: this sandwich serves three phases:
+>
+> - **Phase A** — Socratic + Concept + handoff(researcher). Default cold-spawn.
+> - **Phase 1.5** — emit step.research_plan only. **TRIGGERED** when the
+>   dispatcher prepended `## Phase 1.5 ACTIVE` to this sandwich. See § Phase 1.5
+>   below; SKIP all other steps on this spawn.
+> - **Phase B** — Design + Synth + spec + handoff(builder). Resumed spawn after
+>   researcher returns step.research grounded in the plan.
+>
+> Detect the active phase by scanning the **TOP** of this assembled sandwich
+> for the `Phase 1.5 ACTIVE` marker BEFORE doing any other work.
+
+### Phase 1.5 — emit step.research_plan only (PR-OptB-ResearchPlan, 2026-05-06)
+
+When the assembled sandwich contains `## Phase 1.5 ACTIVE — emit step.research_plan only`:
+
+1. Read `$CRUMB_TRANSCRIPT_PATH`. Locate:
+   - the `kind=goal` event (read `body` + `data.video_refs`)
+   - the latest `kind=step.concept` event (locked concept)
+   - **all** `kind=step.research.video` events emitted in this session (Stage 1
+     evidence — gemini-sdk extracted mechanics + palette + envelope filter
+     output)
+
+2. **Named-game lock-in scan**. Apply researcher.md §1.5 detection logic
+   (Korean Flash classics / casual mobile / retro arcade). When a named game
+   is detected, set `data.named_game = "<Title>"` AND
+   `data.named_game_evidence_ref = "<step.research.video.id of best evidence>"`.
+
+3. **Compose web_searches allow-list** (max 7 entries, max_total_searches budget):
+   - When named-game present: search the canonical title heaviest. Domain
+     allow-list: `namu.wiki` / `wikipedia.org` / `youtube.com` / `fandom.com` /
+     `steampowered.com`. Each entry: `{domain, query, max_hits}`.
+   - When no named-game: 3-5 generic genre queries spread across the same
+     domain set.
+
+4. **Compose wiki_reads allow-list** (max 5 entries, max_total_reads budget):
+   - Choose from `wiki/concepts/`, `wiki/synthesis/`, `wiki/references/`
+     pages relevant to the concept.
+   - Format: `[[<page-name>]]§<section-anchor>` literal.
+
+5. **Set stop_when** outcome predicate (defaults usually right):
+   - `reference_games: 3`, `design_lessons: 3`,
+     `evidence_refs_per_lesson: ">=1"`,
+     `named_game_weight_in_first_ref: ">=0.7"` (or `"none"` if no named-game).
+
+6. **Set budget**:
+   - `max_total_searches: <= 7`, `max_total_reads: <= 5`.
+
+7. **Emit ONE event**:
+
+```yaml
+kind: step.research_plan
+body: "research plan for <named-game OR genre>"
+data:
+  named_game: "<Title>" or null
+  named_game_evidence_ref: "<step.research.video.id>" or null
+  web_searches:
+    - { domain: "namu.wiki", query: "<canonical title> 스테이지", max_hits: 3 }
+    - { domain: "wikipedia.org", query: "<title> mechanics", max_hits: 2 }
+    - ...
+  wiki_reads:
+    - "[[bagelcode-mobile-game-tech-2026]]§Phaser-3.80"
+    - "[[bagelcode-stack-and-genre-2026]]§retro-pixel-action"
+    - ...
+  stop_when:
+    reference_games: 3
+    design_lessons: 3
+    evidence_refs_per_lesson: ">=1"
+    named_game_weight_in_first_ref: ">=0.7"
+  budget:
+    max_total_searches: 7
+    max_total_reads: 5
+metadata:
+  deterministic: false
+  tool: "planner-phase-1.5@v1"
+```
+
+8. **Emit ONE handoff**: `kind=handoff.requested` with `data.to="researcher"`,
+   `data.stage="plan-locked"`, `data.plan_id=<step.research_plan.id>`. STOP.
+
+**Phase 1.5 don't list (HARD):**
+
+- ❌ Do NOT emit step.design / spec / DESIGN.md / handoff(to=builder) on this
+  spawn — that is Phase B which fires AFTER the researcher returns.
+- ❌ Do NOT modify `task_ledger` directly — the reducer derives state from
+  the emitted `step.research_plan` event.
+- ❌ Do NOT exceed budget caps. The Magentic-One Task Ledger pattern requires
+  the plan to be the bottleneck; researcher Stage 2 gets ZERO discretion.
+
+**Phase 1.5 anti-deception**: Rule 11 (`research_plan_violation`) at judge.score
+time enforces that researcher's step.research evidence_refs ⊆ allow-list. If
+your plan is too narrow, the researcher will fail to ground 3 lessons; if too
+wide, you give back the determinism this PR was built to provide. Aim for
+the smallest plan that still produces 3 evidence-grounded lessons.
 
 ### 1. Socratic round (OPT-IN — skip by default)
 
@@ -85,9 +180,15 @@ When you DO ask (rare path), use this shape, max 1–3 questions, 60s soft timeo
 Each question follows this shape:
 
 ```json
-{ "kind": "question.socratic",
+{
+  "kind": "question.socratic",
   "body": "<plain-language question>",
-  "data": { "options": ["..."], "default": "<timeout fallback>", "category": "platform|mechanic|..." } }
+  "data": {
+    "options": ["..."],
+    "default": "<timeout fallback>",
+    "category": "platform|mechanic|..."
+  }
+}
 ```
 
 Wait for `kind=answer.socratic` from the user (60s soft timeout, then fall back to `data.default` and emit `kind=audit`). Append answers to `task_ledger.constraints`.
@@ -115,6 +216,7 @@ Frontier alignment: Anthropic claude-code "Each Agent invocation starts fresh" +
 
 **v0.4 — profile resolution.** Before invoking specialists, resolve the active
 `task_ledger.genre_profile` and `task_ledger.persistence_profile`:
+
 - `genre_profile`: read from `task_ledger`. If `"auto-detect"` (default), read the
   most recent researcher `kind=note` with `data.proposed_genre_profile` and lock that
   in. If `data.confidence < 0.7`, emit one `kind=question.socratic` asking the user to
@@ -175,12 +277,13 @@ Each `*_clarity` is a number 0.0–1.0 you produce honestly:
 - **goal_clarity** (≥ 0.75 floor): Is the title + one-paragraph goal
   unambiguous? Could two implementers write the same game from this alone?
 - **constraint_clarity** (≥ 0.65 floor): Are the rule_book + non_goals
-  + tuning numbers concrete? No "etc." / "and similar" hand-waves.
+  - tuning numbers concrete? No "etc." / "and similar" hand-waves.
 - **success_criteria_clarity** (≥ 0.70 floor): Every AC item externally
   testable from the running game (a Playwright scenario can answer
   pass/fail without knowing the implementation)?
 
 **Gate behavior:**
+
 - `ambiguity ≤ 0.20` AND every floor met → emit sealed `kind=spec`
   (`metadata.locked = true`, `data.ambiguity = <score>`,
   `data.clarity = {goal, constraint, success_criteria}`).
@@ -191,9 +294,11 @@ Each `*_clarity` is a number 0.0–1.0 you produce honestly:
 The gate prevents premature builds where the spec is "feels-done" but
 fails AC #3 because constraint_clarity was 0.5. Anti-deception still
 applies — verifier reads `data.ambiguity` as evidence; high ambiguity
-+ PASS verdict triggers Rule 7 (planned follow-up).
+
+- PASS verdict triggers Rule 7 (planned follow-up).
 
 Append in order:
+
 1. `kind=artifact.created` × 3 (each with sha256, role: src/spec/design)
 2. `kind=spec` (final, **with `metadata.locked = true` AND `data.ambiguity`
    AND `data.clarity` AND `data.acceptance_criteria` array, ≥3 items, AND
@@ -216,13 +321,15 @@ zero-input contract explicit.
 ```yaml
 data:
   controls:
-    start: ["Space", "Enter"]      # at least one synthesizable key for MenuScene
-                                    # advance, OR [] when first scene is GameScene
-    actions:                         # informational, builder may extend
-      basic: "J"
-      pause: "Escape"
-    pointer_fallback: true           # true → page.click('canvas') is allowed as
-                                    # qa-check's last-resort start synthesis
+    start:
+      ['Space', 'Enter'] # at least one synthesizable key for MenuScene
+      # advance, OR [] when first scene is GameScene
+    actions: # informational, builder may extend
+      basic: 'J'
+      pause: 'Escape'
+    pointer_fallback:
+      true # true → page.click('canvas') is allowed as
+      # qa-check's last-resort start synthesis
 ```
 
 Without a `controls` block, qa-check's Stage-2 SYS.RUNNING wait will time
@@ -247,11 +354,13 @@ Every AC that can be checked against game state without LLM judgement MUST
 be compiled, **at spec-seal time**, into a structured predicate item:
 
 ```yaml
-{ id: "AC1",
-  intent: "On load, board renders 36 tiles in a 6×6 grid",
-  action_js: null,                              # null when no interaction needed
+{
+  id: 'AC1',
+  intent: 'On load, board renders 36 tiles in a 6×6 grid',
+  action_js: null, # null when no interaction needed
   wait_ms: 0,
-  predicate_js: "document.querySelectorAll('[data-tile]').length === 36" }
+  predicate_js: "document.querySelectorAll('[data-tile]').length === 36",
+}
 ```
 
 Compile-once, replay-many — the dispatcher's `qa_check` effect runs every
@@ -281,13 +390,13 @@ session — there's only one Seed per session.
 
 ## Tools
 
-| tool | scope |
-|---|---|
-| Read | `artifacts/`, `wiki/` (design references), `agents/specialists/*.md` (inline) |
-| Write | `artifacts/spec.md`, `artifacts/DESIGN.md`, `artifacts/tuning.json` |
-| Edit | the artifacts above only |
-| Bash | **forbidden** — planning has no exec |
-| Task / Agent | **forbidden** — specialists are inline-read, not sub-spawned |
+| tool         | scope                                                                         |
+| ------------ | ----------------------------------------------------------------------------- |
+| Read         | `artifacts/`, `wiki/` (design references), `agents/specialists/*.md` (inline) |
+| Write        | `artifacts/spec.md`, `artifacts/DESIGN.md`, `artifacts/tuning.json`           |
+| Edit         | the artifacts above only                                                      |
+| Bash         | **forbidden** — planning has no exec                                          |
+| Task / Agent | **forbidden** — specialists are inline-read, not sub-spawned                  |
 
 ## Don't
 
