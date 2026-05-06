@@ -25,7 +25,7 @@
  */
 
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, parse } from 'node:path';
 
 /** Track whether loadEnvFiles() has already mutated process.env this process. */
 let envFilesLoaded = false;
@@ -36,18 +36,44 @@ export function _resetEnvFilesLoadedForTests(): void {
 }
 
 /**
- * Load `.env.local` then `.env` from `cwd` into `process.env`. Idempotent
- * — only fills in vars that are NOT already exported by the shell, so
- * explicit exports always win. Returns the list of files actually loaded
- * (filenames only, no path).
+ * Walk up from `start` to filesystem root, returning the first ancestor that
+ * contains `.env.local` or `.env`. Returns null when neither exists in any
+ * ancestor. Pre-PR-EnvLoaderWalkUp the loader checked only `cwd` exactly —
+ * Studio's `cd packages/studio && npx crumb-studio` started with cwd=
+ * /packages/studio while `.env.local` lived at repo root, so the file was
+ * silently missed and gemini-sdk health probe failed. This walk-up matches
+ * the dotenv / pnpm / Vite convention of "find the nearest project root."
+ */
+function findEnvDir(start: string): string | null {
+  let dir = start;
+  const root = parse(dir).root;
+  for (let i = 0; i < 12; i++) {
+    if (existsSync(join(dir, '.env.local')) || existsSync(join(dir, '.env'))) {
+      return dir;
+    }
+    if (dir === root) return null;
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+  return null;
+}
+
+/**
+ * Load `.env.local` then `.env` from the nearest ancestor that contains them
+ * (walking up from `cwd` to filesystem root). Idempotent — only fills in vars
+ * that are NOT already exported by the shell, so explicit exports always win.
+ * Returns the list of files actually loaded (filenames only, no path).
  */
 export function loadEnvFiles(cwd: string = process.cwd()): { loaded_files: string[] } {
   if (envFilesLoaded) return { loaded_files: [] };
   envFilesLoaded = true;
+  const dir = findEnvDir(cwd);
+  if (!dir) return { loaded_files: [] };
   const loaded: string[] = [];
   // Order matters: `.env.local` > `.env` (later only fills gaps).
   for (const name of ['.env.local', '.env']) {
-    const p = join(cwd, name);
+    const p = join(dir, name);
     if (!existsSync(p)) continue;
     try {
       const raw = readFileSync(p, 'utf8');

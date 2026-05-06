@@ -26,7 +26,7 @@ import { spawn } from 'node:child_process';
 import { constants as fsConstants, existsSync, readFileSync } from 'node:fs';
 import { access } from 'node:fs/promises';
 import { homedir, platform } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, parse } from 'node:path';
 
 export interface AdapterStatus {
   id: string;
@@ -138,12 +138,33 @@ let envFilesLoaded = false;
  * dispatcher's adapter-health probe (gemini-sdk needs GEMINI_API_KEY) saw an
  * unloaded process.env, silently substituting to claude-local.
  */
+// PR-EnvLoaderWalkUp (2026-05-06) — Studio's `cd packages/studio &&
+// npx crumb-studio` started with cwd=/packages/studio while `.env.local`
+// lived at repo root, silently missed by cwd-only lookup. Walk up to
+// the nearest ancestor containing the file (dotenv / Vite convention).
+function findEnvDir(start: string): string | null {
+  let dir = start;
+  const root = parse(dir).root;
+  for (let i = 0; i < 12; i++) {
+    if (existsSync(join(dir, '.env.local')) || existsSync(join(dir, '.env'))) {
+      return dir;
+    }
+    if (dir === root) return null;
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+  return null;
+}
+
 export function loadEnvFiles(cwd: string = process.cwd()): { loaded_files: string[] } {
   if (envFilesLoaded) return { loaded_files: [] };
   envFilesLoaded = true;
+  const dir = findEnvDir(cwd);
+  if (!dir) return { loaded_files: [] };
   const loaded: string[] = [];
   for (const name of ['.env.local', '.env']) {
-    const p = join(cwd, name);
+    const p = join(dir, name);
     if (!existsSync(p)) continue;
     try {
       const raw = readFileSync(p, 'utf8');
