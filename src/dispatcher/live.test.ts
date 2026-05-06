@@ -41,6 +41,7 @@ import {
   resetAdapterHealthCache,
 } from '../helpers/adapter-health.js';
 import type { Message } from '../protocol/types.js';
+import { TEST_MODELS } from '../test-helpers/providers.js';
 
 class CaptureAdapter implements Adapter {
   readonly id = 'capture';
@@ -274,7 +275,7 @@ describe('dispatcher usage forwarding', () => {
           cache_read: 1200,
           cache_write: 200,
           cost_usd: 0.0123,
-          model: 'claude-opus-4-7',
+          model: TEST_MODELS.claudeOpus,
         },
       };
     }
@@ -295,7 +296,7 @@ describe('dispatcher usage forwarding', () => {
       cache_read: 1200,
       cache_write: 200,
       cost_usd: 0.0123,
-      model: 'claude-opus-4-7',
+      model: TEST_MODELS.claudeOpus,
     });
   });
 
@@ -337,8 +338,8 @@ describe('dispatcher usage forwarding', () => {
     const stop = events.find((e) => e.kind === 'agent.stop');
     // Pre-fix: metadata.model was undefined on both. Post-fix: stamped
     // from inferBindingFromAdapter('claude-local') = claude-sonnet-4-6.
-    expect(wake?.metadata?.model).toBe('claude-sonnet-4-6');
-    expect(stop?.metadata?.model).toBe('claude-sonnet-4-6');
+    expect(wake?.metadata?.model).toBe(TEST_MODELS.claudeSonnet);
+    expect(stop?.metadata?.model).toBe(TEST_MODELS.claudeSonnet);
     expect(wake?.metadata?.harness).toBe('claude-code');
     expect(wake?.metadata?.provider).toBe('anthropic');
     expect(stop?.metadata?.harness).toBe('claude-code');
@@ -359,15 +360,19 @@ describe('dispatcher usage forwarding', () => {
     // inferBindingFromAdapter → derived from HARNESS_DEFAULT_MODEL.
     type AdapterId = 'claude-local' | 'codex-local' | 'gemini-local' | 'gemini-sdk' | 'mock';
     const expected: Record<AdapterId, { harness: string; provider: string; model: string }> = {
-      'claude-local': { harness: 'claude-code', provider: 'anthropic', model: 'claude-sonnet-4-6' },
-      'codex-local': { harness: 'codex', provider: 'openai', model: 'gpt-5.5-codex' },
+      'claude-local': {
+        harness: 'claude-code',
+        provider: 'anthropic',
+        model: TEST_MODELS.claudeSonnet,
+      },
+      'codex-local': { harness: 'codex', provider: 'openai', model: TEST_MODELS.codex },
       'gemini-local': {
         harness: 'gemini-cli',
         provider: 'google',
-        model: 'gemini-3.1-pro-preview',
+        model: TEST_MODELS.gemini,
       },
-      'gemini-sdk': { harness: 'gemini-sdk', provider: 'google', model: 'gemini-3.1-pro-preview' },
-      mock: { harness: 'mock', provider: 'none', model: 'fixture-v1' },
+      'gemini-sdk': { harness: 'gemini-sdk', provider: 'google', model: TEST_MODELS.gemini },
+      mock: { harness: 'mock', provider: 'none', model: TEST_MODELS.mock },
     };
     for (const adapterId of Object.keys(expected) as AdapterId[]) {
       class Stub implements Adapter {
@@ -423,7 +428,7 @@ describe('dispatcher usage forwarding', () => {
         builder: {
           harness: 'codex',
           provider: 'openai',
-          model: 'gpt-5.5-codex',
+          model: TEST_MODELS.codex,
           sandwich: 'agents/builder.md',
         },
       },
@@ -435,14 +440,14 @@ describe('dispatcher usage forwarding', () => {
     const stop = events.find((e) => e.kind === 'agent.stop');
     // metadata.model = ACTUAL adapter's default (claude-sonnet-4-6 for
     // claude-local), NOT binding.model (gpt-5.5-codex).
-    expect(wake?.metadata?.model).toBe('claude-sonnet-4-6');
-    expect(stop?.metadata?.model).toBe('claude-sonnet-4-6');
+    expect(wake?.metadata?.model).toBe(TEST_MODELS.claudeSonnet);
+    expect(stop?.metadata?.model).toBe(TEST_MODELS.claudeSonnet);
     expect(wake?.metadata?.harness).toBe('claude-code');
     expect(stop?.metadata?.harness).toBe('claude-code');
     // intended_model preserves the user's binding intent for OTel
     // gen_ai.request.model semantics.
-    expect(wake?.metadata?.intended_model).toBe('gpt-5.5-codex');
-    expect(stop?.metadata?.intended_model).toBe('gpt-5.5-codex');
+    expect(wake?.metadata?.intended_model).toBe(TEST_MODELS.codex);
+    expect(stop?.metadata?.intended_model).toBe(TEST_MODELS.codex);
     expect(wake?.metadata?.adapter_substituted).toBe(true);
     expect(stop?.metadata?.adapter_substituted).toBe(true);
   });
@@ -479,7 +484,7 @@ describe('dispatcher usage forwarding', () => {
         researcher: {
           harness: 'gemini-cli',
           provider: 'google',
-          model: 'gemini-3.1-pro-preview',
+          model: TEST_MODELS.gemini,
           sandwich: 'agents/researcher.md',
         },
       },
@@ -494,7 +499,7 @@ describe('dispatcher usage forwarding', () => {
     // Resolves to binding's adapter, NOT claude-local.
     expect(wake?.metadata?.harness).toBe('gemini-cli');
     expect(wake?.metadata?.provider).toBe('google');
-    expect(wake?.metadata?.model).toBe('gemini-3.1-pro-preview');
+    expect(wake?.metadata?.model).toBe(TEST_MODELS.gemini);
     expect(stop?.metadata?.harness).toBe('gemini-cli');
     // NOT a substitution — sentinel resolution is the intended path.
     expect(wake?.metadata?.adapter_substituted).toBeUndefined();
@@ -504,7 +509,7 @@ describe('dispatcher usage forwarding', () => {
     expect(captured).not.toBeNull();
     expect(captured!.harness).toBe('gemini-cli');
     expect(captured!.provider).toBe('google');
-    expect(captured!.model).toBe('gemini-3.1-pro-preview');
+    expect(captured!.model).toBe(TEST_MODELS.gemini);
   });
 
   it('PR-ResearcherStage2Binding: @ambient sentinel + no preset binding → falls back to claude-local without flagging substitution', async () => {
@@ -527,7 +532,7 @@ describe('dispatcher usage forwarding', () => {
     const events = await readEvents(deps.transcriptPath);
     const wake = events.find((e) => e.kind === 'agent.wake');
     expect(wake?.metadata?.harness).toBe('claude-code');
-    expect(wake?.metadata?.model).toBe('claude-sonnet-4-6');
+    expect(wake?.metadata?.model).toBe(TEST_MODELS.claudeSonnet);
     expect(wake?.metadata?.adapter_substituted).toBeUndefined();
     expect(wake?.metadata?.intended_model).toBeUndefined();
   });
@@ -624,7 +629,7 @@ describe('dispatcher usage forwarding', () => {
         builder: {
           harness: 'codex',
           provider: 'openai',
-          model: 'gpt-5.5-codex',
+          model: TEST_MODELS.codex,
           sandwich: 'agents/builder.md',
         },
       },
@@ -636,7 +641,7 @@ describe('dispatcher usage forwarding', () => {
     // reflect the substituted adapter (claude-local) not binding intent.
     expect(captured!.harness).toBe('claude-code');
     expect(captured!.provider).toBe('anthropic');
-    expect(captured!.model).toBe('claude-sonnet-4-6');
+    expect(captured!.model).toBe(TEST_MODELS.claudeSonnet);
   });
 
   // PR-LeakAudit-O7 — pre-fix `tool.call` events lacked `parent_event_id`,

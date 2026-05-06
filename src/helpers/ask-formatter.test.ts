@@ -19,6 +19,7 @@ import {
   type AskQuery,
 } from './ask-formatter.js';
 import type { Message } from '../protocol/types.js';
+import { TEST_MODELS } from '../test-helpers/providers.js';
 
 const FIXED_TS = '2026-05-04T03:00:00.000Z';
 
@@ -98,11 +99,11 @@ describe('formatAskResponse', () => {
       session_id: 'sess-test',
       from: 'builder',
       kind: 'build',
-      metadata: { model: 'claude-opus-4-7' },
+      metadata: { model: TEST_MODELS.claudeOpus },
     };
     const out = formatAskResponse(s, 'cost', FIXED_TS);
     expect(out).toContain('tokens cum=12.3k');
-    expect(out).toContain('claude-opus-4-7');
+    expect(out).toContain(TEST_MODELS.claudeOpus);
   });
 
   it('next — idle state reports "idle (no spawn queued)"', () => {
