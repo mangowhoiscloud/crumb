@@ -31,10 +31,38 @@ import { shouldPoll } from './poll-detect.js';
 import type { StudioMessage } from './types.js';
 import { computeMetrics } from './metrics.js';
 
+/**
+ * PR-β2 audit B3 — server-side `s.history[]` rolling-window cap.
+ *
+ * Pre-PR `s.history` accumulated unbounded for the session's lifetime
+ * (`watcher.ts:188`). On a 4-hour session emitting 50K events the array
+ * stays at 50K for the entire process lifetime, ships through every
+ * `/api/sessions` response (B2 already strips that), and dominates the
+ * SSE backfill cost. Cap the in-memory window at HISTORY_CAP entries —
+ * matches the client's `activeWindowSize=5000` in `useTranscriptStream.ts`
+ * so the server isn't paying for events the client would discard anyway.
+ *
+ * Older events stay on disk in `transcript.jsonl`; the new
+ * `/api/sessions/:id/transcript?before_id=<ULID>&limit=N` endpoint serves
+ * them on-demand for "scroll up to load older". `oldestKnownId` lets the
+ * server tell the client "you asked for X but X is older than my window;
+ * disk-fetch via the new endpoint" via the existing `gap` SSE event.
+ */
+const HISTORY_CAP = 5000;
+
 interface PerSession {
   tail: JsonlTail;
   startEmitted: boolean;
   history: StudioMessage[];
+  /**
+   * ULID of the oldest event currently in `history[]`. When the rolling-
+   * window cap evicts events, this advances. Used by the disk-fetch
+   * endpoint to know whether a `before_id` request can be satisfied from
+   * memory vs needs a full file scan.
+   */
+  oldestKnownId: string | null;
+  /** True once the window has trimmed at least once — i.e. older events live only on disk. */
+  trimmed: boolean;
 }
 
 export interface WatcherOptions {
@@ -112,6 +140,10 @@ export class SessionWatcher {
     crumb_home: string;
     transcript_path: string;
     history: StudioMessage[];
+    /** Oldest event ULID still in memory; null when history empty. PR-β2 B3. */
+    oldest_known_id: string | null;
+    /** True iff the rolling-window cap evicted older events; backfill must surface this so client can disk-fetch on scroll-up. PR-β2 B3. */
+    trimmed: boolean;
   }> {
     return [...this.sessions.entries()].map(([path, s]) => ({
       session_id: sessionIdFromPath(path),
@@ -119,6 +151,8 @@ export class SessionWatcher {
       crumb_home: crumbHomeFromPath(path),
       transcript_path: path,
       history: s.history,
+      oldest_known_id: s.oldestKnownId,
+      trimmed: s.trimmed,
     }));
   }
 
@@ -156,7 +190,13 @@ export class SessionWatcher {
   private getOrCreate(path: string): PerSession {
     let s = this.sessions.get(path);
     if (!s) {
-      s = { tail: new JsonlTail(path), startEmitted: false, history: [] };
+      s = {
+        tail: new JsonlTail(path),
+        startEmitted: false,
+        history: [],
+        oldestKnownId: null,
+        trimmed: false,
+      };
       this.sessions.set(path, s);
     }
     return s;
@@ -186,6 +226,16 @@ export class SessionWatcher {
     }
     if (messages.length === 0) return;
     s.history.push(...messages);
+    // PR-β2 audit B3 — cap the rolling window at HISTORY_CAP. Splice from
+    // the head; track the oldest survivor + whether eviction happened so
+    // the disk-fetch endpoint + SSE `gap` event can tell the client when
+    // an older event lives only on disk.
+    if (s.history.length > HISTORY_CAP) {
+      const drop = s.history.length - HISTORY_CAP;
+      s.history.splice(0, drop);
+      s.trimmed = true;
+    }
+    s.oldestKnownId = s.history[0]?.id ?? null;
     let publishedSessionId: string | null = null;
     for (const msg of messages) {
       this.bus.publish({ type: 'append', session_id: msg.session_id, msg });

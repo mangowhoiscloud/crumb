@@ -116,6 +116,15 @@ export async function startStudioServer(opts: StudioServerOptions = {}): Promise
     if (req.method === 'GET' && sandwichMatch) {
       return serveSandwich(res, watcher, sandwichMatch[1]!, sandwichMatch[2]!);
     }
+    // PR-β2 audit B1/B3 — /api/sessions/:id/transcript?before_id=<ULID>&limit=<N>
+    // (GET — disk-fetch older events that the rolling-window cap evicted from
+    // memory). Client pages back via this endpoint when scrolling up past
+    // the in-memory window. ULID lex order is canonical (sortable per spec
+    // 26-char Crockford base32) so `id < before_id` is a string compare.
+    const sessionTranscriptMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/transcript$/);
+    if (req.method === 'GET' && sessionTranscriptMatch) {
+      return void serveSessionTranscript(res, url, watcher, sessionTranscriptMatch[1]!);
+    }
     // /api/sessions/:id/inbox (POST — write user line to <session>/inbox.txt)
     const inboxMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/inbox$/);
     if (req.method === 'POST' && inboxMatch) {
@@ -507,6 +516,95 @@ async function serveDoctor(res: http.ServerResponse): Promise<void> {
   res.end(JSON.stringify({ adapters }));
 }
 
+/**
+ * PR-β2 audit B1/B3 — `/api/sessions/:id/transcript?before_id=<ULID>&limit=<N>`
+ * disk-fetch endpoint for events older than the watcher's in-memory rolling
+ * window (HISTORY_CAP=5000 in `watcher.ts`).
+ *
+ * Client invokes this when:
+ *   - SSE backfill emitted `gap` (cursor outside window OR initial backfill
+ *     truncated by ?limit=N), OR
+ *   - User scrolls up past the active window in Transcript / Waterfall.
+ *
+ * Contract:
+ *   - `before_id` (required) — return events with `id < before_id` (ULID
+ *     lex order = chronological, per Crockford base32 spec).
+ *   - `limit` (optional, default 500, max 5000) — number of events.
+ *   - Returns `{ session_id, events, oldest, hasMore }` JSON. `oldest` is
+ *     true when the response includes the file's first event (no more to
+ *     fetch). `hasMore` is the inverse, but explicit so the client doesn't
+ *     have to derive it.
+ *
+ * Implementation: read the entire transcript file (still O(N) — same cost
+ * as the pre-PR `readAll` we replaced for live tail, but isolated to the
+ * rare disk-fetch path), parse, filter on ULID compare, return last N.
+ *
+ * Future optimization (deferred to PR-γ + SQLite sidecar): use a per-
+ * session ULID→byte_offset index to seek directly. Not load-bearing yet
+ * because scroll-back is uncommon; the audit page §6.3 notes this can
+ * stay deferred until measurement justifies.
+ */
+async function serveSessionTranscript(
+  res: http.ServerResponse,
+  url: URL,
+  watcher: SessionWatcher,
+  sessionId: string,
+): Promise<void> {
+  const beforeId = url.searchParams.get('before_id');
+  const limitRaw = url.searchParams.get('limit');
+  const limit =
+    limitRaw && /^\d+$/.test(limitRaw) ? Math.min(Math.max(1, Number(limitRaw)), 5000) : 500;
+  if (!beforeId) {
+    res.statusCode = 400;
+    res.setHeader('content-type', 'text/plain; charset=utf-8');
+    res.end('before_id query param required');
+    return;
+  }
+  const match = watcher.snapshot().find((s) => s.session_id === sessionId);
+  if (!match) {
+    res.statusCode = 404;
+    res.setHeader('content-type', 'text/plain; charset=utf-8');
+    res.end(`session not found: ${sessionId}`);
+    return;
+  }
+  let events: Array<{ id: string }> = [];
+  try {
+    const raw = await readFile(match.transcript_path, 'utf8');
+    const lines = raw.split('\n');
+    for (const rawLine of lines) {
+      const line = rawLine.replace(/\r$/, '').trim();
+      if (line.length === 0) continue;
+      try {
+        const evt = JSON.parse(line) as { id?: string };
+        if (typeof evt.id === 'string' && evt.id < beforeId) {
+          events.push(evt as { id: string });
+        }
+      } catch {
+        // skip malformed line — same tolerance as JsonlTail
+      }
+    }
+  } catch {
+    res.statusCode = 404;
+    res.setHeader('content-type', 'text/plain; charset=utf-8');
+    res.end(`transcript not readable for ${sessionId}`);
+    return;
+  }
+  // Take the last `limit` events that are still older than `before_id`.
+  const totalOlder = events.length;
+  if (events.length > limit) events = events.slice(-limit);
+  const oldest = events.length > 0 && events.length === totalOlder;
+  res.setHeader('content-type', 'application/json');
+  res.setHeader('cache-control', 'no-cache');
+  res.end(
+    JSON.stringify({
+      session_id: sessionId,
+      events,
+      oldest,
+      hasMore: !oldest,
+    }),
+  );
+}
+
 async function serveSandwich(
   res: http.ServerResponse,
   watcher: SessionWatcher,
@@ -857,6 +955,34 @@ function serveStream(
           // Replay nothing further on this connect; client decides when
           // to resume by issuing the disk-fetch query.
           slice = [];
+        }
+      } else {
+        // PR-β2 audit B1 — fresh connect (no Last-Event-ID): cap initial
+        // backfill at `?limit=N` (default 500). Pre-PR every connect
+        // replayed the entire `match.history` array (up to 5K entries
+        // post-B3, was unbounded pre-B3). Lots of clients only need the
+        // most recent activity to render the live tail; older events
+        // disk-fetched via /api/sessions/:id/transcript?before_id=...
+        const limitRaw = url.searchParams.get('limit');
+        const limit =
+          limitRaw && /^\d+$/.test(limitRaw) ? Math.min(Math.max(1, Number(limitRaw)), 5000) : 500;
+        if (slice.length > limit) {
+          slice = slice.slice(-limit);
+          // Inform client that the in-memory window has older events the
+          // initial backfill skipped; client uses /api/sessions/:id/
+          // transcript?before_id=<slice[0].id> to load older on scroll-up.
+          // Reuse the existing `gap` event semantic — receiver-side already
+          // routes it to the disk-fetch path.
+          if (
+            (match.trimmed || (slice[0]?.id ?? null) !== (match.history[0]?.id ?? null)) &&
+            slice[0]?.id
+          ) {
+            write({
+              type: 'gap',
+              session_id: match.session_id,
+              last_known_id: slice[0].id,
+            });
+          }
         }
       }
       for (const msg of slice) {
