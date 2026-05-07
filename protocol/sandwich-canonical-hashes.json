@@ -3,9 +3,9 @@
   "comment": "Byte-identical sandwich SHA-256 lock (W2 CI gate). Regenerate via `npm run sandwich:update-hashes` when a sandwich .md or any inlined skill/specialist .md changes intentionally. Anthropic prompt cache is content-addressed; one whitespace change invalidates every dependent cache entry — keep edits deliberate.",
   "actors": {
     "coordinator": "587c648512f243edcc097d5dd3e430adbab66b8ef44a4da646ecd9b86319f551",
-    "planner-lead": "3935239dfaa49f4e1b95dbb3ddbaaa71f96b92d1e9a2f6a903b1d75a45337528",
-    "researcher": "8c1709e3f691ac6e4f905ea85abb60f7662cac671e54972d8fe1271e1afb0c8d",
-    "builder": "362fd106a23f30d9508c1020d7e6a94889d78e2c1972f24e80969d56d213e1a4",
-    "verifier": "d50351ef3cae05c853ee58b5eff839a789d78d285a923d88ed7d4fd7aa9e6be2"
+    "planner-lead": "88ab0112259bf604f409336111f60ff6b52f5888c2d5532346fd4c576def89d2",
+    "researcher": "1e8feacedcccd8b0af442beb55f4562f737aeaaaf1ce927c887da0f0345288bb",
+    "builder": "1b87157623ff49e7211ed592d4195e69f55e1e1315612d03294d2b93478dfb00",
+    "verifier": "b10a571d00484895c7a1a02c97151ab0f9dc4214941eb9c678059b27c1caeea2"
   }
 }

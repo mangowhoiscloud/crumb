@@ -454,6 +454,71 @@ When NO DESIGN.md is supplied, planner-lead falls back to its own visual
 designer specialist (`agents/specialists/visual-designer.md`) for palette
 + motion choices — same code path as before.
 
+## §2.6 Visual Rubric (5-axis) — BINDING — single source of truth for builder Quality bar + verifier vision grading
+
+> **Read by**: builder (Quality bar §1-9 in `agents/builder.md` maps onto these 5 axes) AND verifier (Grader sub-step §1 vision-fidelity inspection grades on these 5 axes). When builder and verifier disagree on what "polished" means, this section is the tie-breaker — the source of truth.
+>
+> **Why a 5-axis rubric and not a single number**: WebCoderBench (arXiv 2601.02430, 2026-01) shows multi-dimensional judges have **+43.3% agreement with human preferences** vs single-dim, and reduce ties from 28.5% to 8.5%. ReLook (arXiv 2510.11498, Oct 2025) uses multi-axis MLLM-critic feedback to drive monotonic refinement. See [[bagelcode-vision-eval-frontier-2026-05-07]] §A2/B1.
+
+The verifier loads the canonical `qa.result.data.screenshot_path` (Playwright Stage 2 captures it; see §4.4 Playwright AC predicate compile + §4.6 commercial-polish ACs) via its native multimodal Read tool — **whichever multimodal adapter Crumb Studio bound for the verifier actor** (gemini-cli/Gemini 3.1 Pro / claude-local/Opus 4.7 vision / codex+vision when available). The `--bind verifier=<harness>:<model>` chain decides which model performs the inspection; the rubric below is identical regardless. Adapters without vision capability fall back to text-only D1 grading per §1 of `agents/verifier.md`.
+
+### The 5 axes (each scored 0-2; total 0-10 contributes to D1.visual_fidelity)
+
+| # | Axis | Pass criteria (score 2) | Partial (1) | Fail (0) |
+|---|---|---|---|---|
+| **V1** | **Typography hierarchy** | ≥ 3 distinct levels via weight × size × color combined; display-vs-body font split visible; tracking adjusted at large sizes | Hierarchy partial (only size or only weight varies) | All text same `font-size` / `font-weight`; AI-aesthetic giveaway |
+| **V2** | **Color harmony** | Palette ≤ 5 colors visible, all from `tuning.json` palette tokens (no inline hex literals in screenshot's evident contrasts); contrast ≥ 4.5:1 on body text | Mostly palette but 1-2 raw colors slip through; contrast borderline | Random hex / oversaturated / WCAG AA fail |
+| **V3** | **Layout balance** | Whitespace structural (16-24px card padding, 1.4-1.6 line-height, 32-48px section gaps); grid alignment consistent; touch targets ≥ 44×44 px | Cramped in spots or one off-grid element | Walls of text / 0-padding / random alignment |
+| **V4** | **Motion polish** | Every animation uses named easing (`cubic-bezier(...)` / `ease-out` etc., NEVER `linear`); durations 150-400ms UI / 600-1000ms narrative; entry/exit/hover all animated | Some motion, but linear easing OR missing hover transitions | No motion / all linear / jarring durations |
+| **V5** | **On-genre fidelity** | Reads as the genre the spec claims (`casual-portrait` looks like Royal Match / Toon Blast; `card-game` looks like Hearthstone / Marvel Snap / Balatro / Slay the Spire; `pixel-arcade` looks like Vampire Survivors / Brotato; `sidescroll-2d` looks like Brawl Stars-runner) when compared side-by-side | Recognizable as the genre but visual identity weak | Looks generic AI-default; could be any genre |
+
+### Mapping to builder.md Quality bar §1-9
+
+builder.md's 9-axis Quality bar collapses cleanly onto these 5 verifier axes. Builder writes against the 9; verifier grades against the 5; the mapping is the contract:
+
+| Verifier axis | Builder Quality bar §s |
+|---|---|
+| V1 Typography | §3 type hierarchy |
+| V2 Color | §4 palette tokens |
+| V3 Layout | §1 interactive states (states are layout artifacts), §6 touch targets, §7 whitespace |
+| V4 Motion | §2 named easing |
+| V5 On-genre | §5 empty/loading/error states (idiomatic per genre), §8 sound feedback (genre-appropriate), §9 card-frame DRY (genre-specific component reuse) |
+
+### Output contract (verifier emits)
+
+When the verifier's adapter has multimodal capability AND `qa.result.data.screenshot_path` is set, the Grader sub-step §1 MUST emit a `kind=step.judge step=grader data.visual_axes` payload alongside `data.initial_scores`:
+
+```json
+{
+  "kind": "step.judge",
+  "step": "grader",
+  "data": {
+    "visual_axes": {
+      "V1_typography": { "score": 1, "evidence": "all body + heading at 16px / 400wt — no display-vs-body split" },
+      "V2_color":      { "score": 2, "evidence": "5 palette tokens visible, contrast 5.2:1 on body" },
+      "V3_layout":     { "score": 2, "evidence": "20px card padding, 1.5 line-height, 40px section gap" },
+      "V4_motion":     { "score": 0, "evidence": "card flip uses linear easing 200ms — telegraphs AI default" },
+      "V5_genre":      { "score": 1, "evidence": "card frame visible but no foil/gilt — reads as generic, not Hearthstone-class" },
+      "aggregate":     6,
+      "screenshot":    "qa.result.data.screenshot_path",
+      "model":         "<verifier metadata.model>"
+    },
+    "initial_scores": { ... },
+    "scenario_steps": [ ... ]
+  }
+}
+```
+
+`visual_axes.aggregate` (0-10) becomes the visual-fidelity component of D1. Combine rule: `D1.evidence` cites `visual_axes` when present; the verifier MUST NOT score D1 ≥ 4 if `visual_axes.aggregate < 6` (anti-deception Rule 15 candidate, future PR — soft-fail until then).
+
+### Adapter capability gate
+
+- **Multimodal adapter (gemini-cli, claude-local, gemini-sdk)**: full 5-axis grading. `visual_axes` payload mandatory.
+- **Text-only adapter (codex without vision-tool, mock)**: emit `data.visual_axes = { skipped: true, reason: "adapter lacks vision capability — fell back to text-only D1 grading" }`. D1 cannot exceed 4 in this branch (vision evidence missing). Studio's NodeInspector renders the skip banner.
+- **`screenshot_path` missing** (qa-check Stage 2 didn't capture, e.g. boot failure): same skip path. D2 already caps to 0 via Rule 1 in this case, so D1 ceiling is moot.
+
+The user's adapter+model choice in Crumb Studio's NewSessionForm preset chip OR Custom binding grid OR `--bind verifier=...` flag determines which path applies — Crumb does not force a multimodal adapter; the rubric degrades gracefully.
+
 ## §3 Video evidence schema (v0.3.0 — researcher actor)
 
 When the `researcher` actor extracts mechanics from a gameplay clip, it emits `kind=step.research.video` events conforming to this schema. The schema is the ground truth the planner reads in step.design and the verifier reads for D5 evidence validation.
