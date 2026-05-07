@@ -44,6 +44,7 @@
     "build:client": "vite build",
     "prebuild": "npm run build:client",
     "build": "tsc -p tsconfig.json",
+    "postbuild": "node -e \"require('fs').chmodSync('dist/cli.js', 0o755)\"",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.app.json --noEmit",
     "start": "node dist/cli.js"
   },
