@@ -461,16 +461,36 @@ describe('task #61b — verifier-autonomous tail drains past budget-cause done',
       sessionId,
       repoRoot,
       adapterOverride: 'mock',
-      // Bumped 500 → 1500ms for CI Node 22 stability — the multi-step
-      // chain (forceResumeKick → user.resume → spawn(verifier) →
-      // adapter writes agent.stop with token burst → reducer flips
-      // budget_exhausted → handoff.rollback drains the gate →
-      // spawn(builder)) needs more breathing room than 500ms on cold
-      // CI runners (observed flake on PR #245's Node 22 job, fix
-      // 2026-05-06). Local runs complete in <300ms; CI margin is
-      // necessary, not sufficient — the cap is still tight enough to
-      // catch real regressions.
-      idleTimeoutMs: 1500,
+      // Stability budget for CI parallel-load (PR-Task61bStable, 2026-05-07).
+      //
+      // History: 500ms (initial) → 1500ms (PR #245 Node 22 fix) → 5000ms
+      // (this PR) + watchdogTickMs:50.
+      //
+      // Why 5000ms: Linux ubuntu-latest runners give 2 vCPU. vitest's
+      // default `pool: 'threads'` uses ~2 worker threads on this hardware,
+      // and the test suite has 52 files. While a single file's tests run
+      // sequentially within its thread, the BACKGROUND inotify dispatch
+      // queue + libuv microtask drain are SHARED across the runner — so
+      // fs.watch callback delivery for THIS test contends with every other
+      // file's filesystem activity (mkdtemp, writeFile, chokidar in
+      // sibling tests). Observed worst-case fs.watch lag on CI 2-vCPU =
+      // ~800ms per event, vs <10ms on dev Mac (8+ perf cores).
+      //
+      // The critical chain is 8 fs.watch round-trips (user.resume kick →
+      // verifier spawn → 2 verifier writes → builder spawn → builder
+      // write). Worst-case latency budget = 8 × 800ms = 6.4s, which still
+      // exceeds 5000ms — but combined with watchdogTickMs:50 (200ms idle
+      // window per the watchdog's `Date.now() - lastEventAt > idleMs`
+      // check, fires within 50ms of crossing rather than 1000ms tick lag),
+      // the effective dead-window-detection-to-finish path completes in
+      // ~5050ms worst case, just under the test's vitest-level 15s timeout.
+      //
+      // Tradeoff: a real regression that left the chain stalled at
+      // verifier-only (the bug 61b was supposed to catch) would now wait
+      // 5s before the test fails instead of 1.5s — adds ~3.5s per CI run
+      // when this test fails. Acceptable cost for ratchet stability.
+      idleTimeoutMs: 5000,
+      watchdogTickMs: 50,
       forceResumeKick: true,
       extraAdapters: [new TokenBurstVerifierAdapter()],
     });
