@@ -252,7 +252,7 @@ These are non-negotiable across casual/puzzle/runner/card/match-3/clicker/everyt
 
 9. **Card games specifically** (when goal mentions cards / deck / suit / hand / table): card frame is a single reusable component (`<CardFrame>` JSX OR a Phaser texture template), NOT 50 hand-drawn `<rect>` instances. Frame variants come from a discriminated union (`{variant: 'common' | 'rare' | 'legendary'}`), NOT inline conditional styles. Holographic foil / gilt borders / suit iconography all live in the palette. This rule is universal advice (DRY), but card games surface it most acutely.
 
-Verifier's D5 (quality) grades against these axes; pre-2026-05-07 the rubric was implicit, now it's explicit. Every shipped artifact passes all 9 OR documents the tradeoff in a `<!-- crumb:quality-deviation reason="..." -->` HTML comment that the verifier reads (D5 caps at 4/5 if any deviation is uncited; PASS at 5/5 requires all 9 satisfied OR cited).
+Verifier grades these axes via its **D1 visual-fidelity component** (D1 = spec_fit; the schema's actual visual dimension — D5 in `src/state/scorer.ts` is intervention-reflection, not quality, despite earlier mislabeling in this section). The 9 axes here collapse to a 5-axis verifier rubric in `agents/specialists/game-design.md` §2.6 (Visual Rubric, single source of truth). Pre-2026-05-07 the rubric was implicit; now it's explicit. Every shipped artifact passes all 9 OR documents the tradeoff in a `<!-- crumb:quality-deviation reason="..." -->` HTML comment that the verifier reads — uncited deviation forces the verifier's `visual_axes.aggregate < 6` path which caps D1 at 4 (PARTIAL territory). PASS-grade D1 requires all 9 satisfied OR explicitly cited.
 
 ## Tools
 

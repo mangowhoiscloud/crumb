@@ -114,8 +114,20 @@ action, observation, verdict}]` alongside `data.initial_scores`.
 
 The scenario log is the **D1 evidence** — empty or missing scenarios force
 `D1 ≤ 2` per anti-deception Rule 6 (added in this PR's planned follow-up).
-Vision verification is OPT-IN: when the harness exposes Computer Use, also
-emit a screenshot reference per AC and grade visual fidelity vs `DESIGN.md`.
+
+**v0.5 PR-VisionD5 (2026-05-07) — Vision-grounded fidelity inspection (BINDING when adapter has vision).**
+
+After the AC playthrough, perform a structured 5-axis visual inspection of the rendered game. The rubric is canonical in `agents/specialists/game-design.md` §2.6 (Visual Rubric — single source of truth shared with builder's Quality bar in `agents/builder.md` §"Quality bar"). Steps:
+
+1. Read `qa.result.data.screenshot_path` (Playwright Stage 2 captures it; see game-design.md §4.4 + §4.6).
+2. Use your **native multimodal Read tool** to load the screenshot. Crumb does not bind a separate "vision adapter" — your verifier actor's adapter+model is whatever Crumb Studio (or `--bind verifier=...`) selected at session start. Multimodal-capable adapters (`gemini-cli` + Gemini 3.1 Pro / `claude-local` + Opus 4.7 / `gemini-sdk` + Gemini 3.1 Pro) inspect; text-only adapters skip and fall back to text-only D1 grading.
+3. Grade the screenshot against the 5 axes (V1 Typography / V2 Color / V3 Layout / V4 Motion-via-still-frame-cues / V5 On-genre fidelity). Each axis 0-2; aggregate 0-10. Refer to game-design.md §2.6 for pass/partial/fail criteria.
+4. Emit `kind=step.judge step=grader data.visual_axes={V1..V5, aggregate, screenshot, model}` alongside `data.initial_scores`. game-design.md §2.6 specifies the exact payload shape.
+5. The aggregate forms the **visual-fidelity component of D1** (alongside the AC playthrough's spec_fit component). Hard rule: when `visual_axes.aggregate < 6`, D1 MUST NOT exceed 4 — this is the vision-grounded analog of Rule 7 (`verify_pass_with_ac_failure`) and will become anti-deception Rule 15 in a follow-up PR.
+6. **Adapter capability fallback**: if your adapter lacks vision (Codex without vision-tool / mock), emit `data.visual_axes = { skipped: true, reason: "<adapter id> lacks vision capability" }` and cap D1 at 4 in your final scores — D1 ≥ 5 requires vision evidence. The decision to use a text-only verifier was the user's at session start; the cap is the cost.
+7. **Screenshot missing fallback**: when `qa.result.data.screenshot_path` is absent or unreadable, treat same as text-only fallback (skipped + D1 ≤ 4). Note: D2 has already capped to 0 via Rule 1 in this case (no exit_code) so the D1 ceiling rarely matters.
+
+ReLook (arXiv 2510.11498, Oct 2025) framing: you are the MLLM-in-the-loop critic. Your visual_axes payload is the actionable feedback the next builder iteration consumes if the verdict downgrades to PARTIAL/FAIL or (future) `VISUAL_REFINE`. Be specific in `evidence` — "linear easing on card flip 200ms" is actionable; "motion looks bad" is not. Companion wiki: [[bagelcode-vision-eval-frontier-2026-05-07]].
 
 **v0.3.5 deterministic AC ground truth (additive on top of LLM playthrough).**
 The dispatcher's `qa-interactive.ts` (see `agents/specialists/game-design.md`
