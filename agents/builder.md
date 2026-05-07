@@ -220,6 +220,40 @@ Then `kind=handoff.requested`, `to=coordinator`, `payload={next_expected: "qa.re
 
 **STOP.** Do not emit `verify.*` or `judge.*` — those are verifier's domain.
 
+## Quality bar (universal, 2026 frontier — applies to every genre)
+
+These are non-negotiable across casual/puzzle/runner/card/match-3/clicker/everything. Card-game pain points motivated codifying them, but the bar is genre-agnostic — the same rules raise the floor for any output. Frontier alignment: Vercel v0 / lovable.app / Cursor Composer 2 ship these as default acceptance criteria; AlpacaEval LC + RewardBench v2 + Krumdick EMNLP 2025 show LLM judges respond to these axes when length-controlled.
+
+1. **Interactive states are mandatory, not optional.** Every clickable / tappable / hoverable element MUST have *all five* visual states wired:
+   - default
+   - `:hover` (desktop) / `:active` (touch) — color shift OR scale `1.02` OR shadow lift
+   - `:focus-visible` — keyboard-accessible outline, NEVER `outline: none` without a replacement
+   - `:disabled` — opacity ≤ 0.5 + `cursor: not-allowed`
+   - `:active` press feedback — translateY(1px) or scale(0.98)
+   The default-only button signature ("looks like a label, doesn't tell me it's clickable") is the #1 AI-aesthetic giveaway. Avoid.
+
+2. **Motion has named easing, never `linear`.** Every animation, tween, transition declares a cubic-bezier curve OR a named ease from this allowed set: `ease-out` (entrances), `ease-in` (exits), `cubic-bezier(0.34, 1.56, 0.64, 1)` (overshoot/bounce), `cubic-bezier(0.16, 1, 0.3, 1)` (smooth), `cubic-bezier(0.87, 0, 0.13, 1)` (snappy). Phaser tweens: pass `ease: 'Cubic.easeOut'` etc. Linear motion telegraphs "AI-generated default"; named easing reads as designed. Durations 150–400ms for UI feedback, 600–1000ms for narrative beats.
+
+3. **Type hierarchy: ≥ 3 levels.** Headings, body, captions distinguished by *weight + size + color*, not just one axis. Pick a display font (Inter / Plus Jakarta Sans / Manrope) for headings + a body font OR a single super-family with weights 400/500/700. Never `font-size: 16px` for everything. Letter-spacing tightens at large sizes (`-0.02em` at 32px+).
+
+4. **Color from palette tokens, never inline hex.** Every fill / stroke / text color resolves through `tuning.json` palette keys (`paletteHex('primary')`) OR a CSS custom-property tier (`var(--color-accent)`). Raw `0xff5e3a` literals OR `style="color: #ff5e3a"` attributes are rejected by qa-check Stage 4 (palette consistency, anti-deception Rule G5 already trips on this for declared mascot tokens — extend the discipline to ALL colors). Single source of truth = the palette; the rest of the codebase reads it.
+
+5. **Empty / loading / error states for every dynamic surface.** If a surface displays data that can be missing, in-flight, or fail, all three states render explicitly:
+   - empty: human-readable message + suggested next action ("No deals yet — pull to refresh")
+   - loading: skeleton OR spinner OR shimmer (NOT blank space)
+   - error: error message + retry affordance
+   "Loading..." text alone is the AI-aesthetic giveaway #2. Skeleton screens (animated grey blocks shaped like the eventual content) are the 2026 frontier default.
+
+6. **Touch targets ≥ 44×44 px** (mobile casual context). Including padding/hit area; visible visual can be smaller but the tappable region must hit the iOS/Android accessibility minimum. Buttons with 32px height look "compact" but lose 30%+ accidental misses on real devices.
+
+7. **Whitespace is structural, not optional.** Generous padding (`16-24px` on cards, `12px` on chips, `8-12px` between text rows), breathable line-height (`1.4-1.6` for body), section gaps (`32-48px`). Walls of text + tight padding signal "AI dump"; whitespace signals "designed".
+
+8. **Sound feedback follows Phaser Sound Manager** (cross-references Don't §(f) raw WebAudio leak rule). Every player-driven action (button press / card flip / collect / damage / score change) emits a brief audio cue via `scene.sound.add(...)` and `.play()`. Silent UI feels broken on mobile.
+
+9. **Card games specifically** (when goal mentions cards / deck / suit / hand / table): card frame is a single reusable component (`<CardFrame>` JSX OR a Phaser texture template), NOT 50 hand-drawn `<rect>` instances. Frame variants come from a discriminated union (`{variant: 'common' | 'rare' | 'legendary'}`), NOT inline conditional styles. Holographic foil / gilt borders / suit iconography all live in the palette. This rule is universal advice (DRY), but card games surface it most acutely.
+
+Verifier's D5 (quality) grades against these axes; pre-2026-05-07 the rubric was implicit, now it's explicit. Every shipped artifact passes all 9 OR documents the tradeoff in a `<!-- crumb:quality-deviation reason="..." -->` HTML comment that the verifier reads (D5 caps at 4/5 if any deviation is uncited; PASS at 5/5 requires all 9 satisfied OR cited).
+
 ## Tools
 
 | tool         | scope                                                                     |
