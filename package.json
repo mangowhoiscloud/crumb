@@ -46,6 +46,7 @@
     "inline-studio-client": "npm run inline-client --workspace=@crumb/studio --if-present",
     "build": "tsc && npm run build --workspaces --if-present",
     "postbuild": "node -e \"require('fs').chmodSync('dist/index.js', 0o755)\"",
+    "bench:readpath": "node scripts/bench-read-paths.mjs",
     "typecheck": "tsc --noEmit && npm run typecheck --workspaces --if-present",
     "lint": "eslint . --ext .ts,.tsx",
     "lint:knip": "knip --no-progress",
