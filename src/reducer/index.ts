@@ -1604,9 +1604,10 @@ function pickAdapter(
   }
   if (actor === 'verifier') {
     // PR-SentinelExtend (2026-05-07) — same fix as builder. Pre-PR every
-    // verifier spawn forced `'claude-local'`, overriding `[actors.verifier]
-    // harness="gemini-cli"` (cross-3way preset's intended
-    // multimodal verifier). The dispatcher's substitution gate then swapped
+    // verifier spawn forced `'claude-local'`, overriding any explicit
+    // `[actors.verifier] harness="gemini-cli"` binding the user set via
+    // `--bind` or .crumb/config.toml for cross-vendor verifier (multimodal
+    // screenshot grading). The dispatcher's substitution gate then swapped
     // to claude-local with adapter_substituted=true → cross-provider
     // self-bias mitigation defeated. Return sentinel; dispatcher resolves
     // against binding.

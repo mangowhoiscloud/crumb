@@ -11,15 +11,18 @@ Crumb is a multi-agent harness in which 6 actors (coordinator + planner-lead + r
 
 Natural-language goal → spec → build → qa_check (deterministic) → verify (CourtEval inline) → done.
 
-## Gemini's slot (default preset cross-3way)
+## Gemini's slot (ambient default + opt-in cross-vendor verifier)
 
-- coordinator: ambient (gemini-cli)
-- planner-lead: ambient (gemini-cli)
-- builder: codex CLI subprocess (different host)
-- **verifier: gemini-cli** ← this slot, leveraging multimodal screenshot verification
-- builder-fallback: ambient
+Default (ambient — no `--preset` flag): every actor follows the entry host. When entered via `/crumb` from Gemini CLI, that means Gemini 3.1 Pro across coordinator / planner-lead / researcher / builder / verifier.
 
-Why Gemini sits at verifier: 2.5-pro's multimodal capability is well-suited to screenshot verification of `game.html`. CourtEval's 4 sub-steps (Grader / Critic / Defender / Re-grader) run inline to produce the LLM-judged dimensions D1 spec_fit + D3.semantic + D5.quality.
+Opt-in cross-vendor verifier (different builder, Gemini at verifier slot for self-bias mitigation):
+```
+crumb run --goal "..." --bind verifier=gemini-cli:gemini-3.1-pro-preview
+```
+
+Why Gemini fits verifier: 3.1-pro's multimodal capability is well-suited to screenshot verification of `artifacts/game/`. CourtEval's 4 sub-steps (Grader / Critic / Defender / Re-grader, ACL 2025) run inline to produce the LLM-judged dimensions D1 spec_fit + D3.semantic + D5.quality. Cross-provider verifier also mitigates self-bias (NeurIPS 2024) when builder runs on a different vendor.
+
+PR-DropCross3Way (2026-05-07) retired the previous `cross-3way` named preset that baked this binding into the default for everyone — forcing it on Claude Code users regressed builder quality (Codex's HTML/CSS prior < Opus 4.7). The cross-vendor verifier is now an explicit opt-in.
 
 ## Usage
 

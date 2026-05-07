@@ -125,9 +125,10 @@ export function mapEffort(effort: Effort): EffortMapping {
 /**
  * v0.3.1 default config — every actor uses the user's local entry host
  * (`claude-code` for Claude Code sessions). Cross-provider runs remain
- * available but are now opt-in via `crumb run --preset cross-3way`,
- * which overrides builder → codex + verifier → gemini-cli at session-start
- * time. The single-host default keeps a fresh checkout single-auth.
+ * available but are now opt-in via per-actor `--bind` overrides (e.g.
+ * `crumb run --bind verifier=gemini-cli:gemini-3.1-pro-preview` for the
+ * cross-vendor self-bias mitigation case). The single-host default keeps
+ * a fresh checkout single-auth.
  *
  * All 3 local providers stay enabled so the dispatcher can fall back / swap
  * at runtime via `crumb_model` MCP tool or TUI; only the actor seed bindings

@@ -523,7 +523,7 @@ function ChipLane({
         alignItems: 'center',
         borderBottom: '1px solid var(--hairline-soft)',
         // Wiki §O5 — 4px left-stripe in the actor's most-recent spawn's
-        // provider color. Operator scanning a cross-3way session for
+        // provider color. Operator scanning a cross-vendor session for
         // "which lane is on Anthropic" / "which switched to mock" gets
         // a per-row visual without reading tooltips. Falls back to
         // hairline when provider is null (legacy session / no spawn).

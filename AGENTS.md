@@ -103,14 +103,19 @@ Each entry imports / references this AGENTS.md and the matching `agents/*.md` sa
 
 | Preset | Binding | Use case |
 |---|---|---|
-| **(no preset)** ambient | Every actor follows the entry host | Simplest path — whatever you have authenticated. Use this for "single host" environments (e.g. Claude Max only). |
-| **`cross-3way`** | builder=codex+gpt-5.5-codex / verifier=gemini-cli+gemini-3.1-pro-preview / rest=ambient | 3-provider cross-assemble (Bagelcode mail's "Claude Code, Codex, Gemini CLI 등 동시 사용" — *use Claude Code, Codex, Gemini CLI etc. simultaneously*) |
-| **`video-research`** | researcher=gemini-cli+gemini-3.1-pro-preview / rest=ambient | video evidence is the dominant input (gameplay clips → mechanic extraction); 1-provider + Gemini path for video-only |
+| **(no preset)** ambient ★ | Every actor follows the entry host | **Recommended default**. The entry host (Claude Code → Opus 4.7, Codex CLI → Codex, Gemini CLI → Gemini) handles every actor. Single auth, best model your env offers. |
+| **`video-research`** | researcher=gemini-sdk (Gemini 3.1 Pro video Part) / rest=ambient | Video evidence is the dominant input (gameplay clips → mechanic extraction); needs GEMINI_API_KEY. |
 | **`mock`** | All actors = mock adapter, deterministic | CI / no auth / deterministic demo |
 
-Preset files live at `.crumb/presets/*.toml`. Run `crumb doctor` to see which presets your environment can actually run. **Cross-provider is not a separate flag — it is one preset's use-case label.**
+Preset files live at `.crumb/presets/*.toml`. Run `crumb doctor` to see which presets your environment can actually run.
 
-> PR-DropSoloSdk (2026-05-05) retired `solo` and `sdk-enterprise`. `solo` was a thin label over ambient with no real binding distinction — for "Claude only" environments, omit `--preset` and let the entry host follow. `sdk-enterprise` had no dedicated SDK adapter implementation (the `anthropic-sdk` / `openai-sdk` / `google-sdk` harness values rebound to the same `*-local` CLI subprocesses), so it was nominal — when real SDK adapters land, the preset can be reintroduced.
+**Cross-vendor verifier (self-bias mitigation)** — no longer a named preset; use per-actor binding override instead:
+```bash
+crumb run --goal "..." --bind verifier=gemini-cli:gemini-3.1-pro-preview
+```
+This binds verifier to Gemini for multimodal screenshot grading + cross-provider self-bias mitigation (NeurIPS 2024 self-recognition cure) while keeping every other actor on the entry host's stronger default model.
+
+> PR-DropSoloSdk (2026-05-05) retired `solo` and `sdk-enterprise`. PR-DropCross3Way (2026-05-07) retired `cross-3way` — the named preset baked `builder=codex / verifier=gemini-cli` into the default path, which forced quality regression on Claude Code users (Codex's HTML/CSS prior < Opus 4.7's). For cross-vendor verifier, use `--bind verifier=...`. For "Codex on builder" specifically, use `--bind builder=codex:gpt-5.5-codex` — explicit opt-in, no default override.
 
 ## Don't (universal — every host)
 
@@ -156,11 +161,12 @@ $ claude
 # B. Headless / CI / no auth (mock adapter, deterministic, ~1s)
 crumb run --goal "60초 매치-3 콤보 보너스" --adapter mock --idle-timeout 5000
 
-# C. Real run via preset (user picks the binding)
+# C. Real run (user picks the binding — ambient default works out of the box)
 claude login    # Anthropic Claude Max
-codex login     # OpenAI Codex Plus (optional)
-gemini login    # Google Gemini Advanced (optional)
-crumb run --goal "..." --preset cross-3way
+codex login     # OpenAI Codex Plus     (optional, for `--bind builder=codex`)
+gemini login    # Google Gemini Advanced (optional, for `--bind verifier=gemini-cli`)
+crumb run --goal "..."                                            # ambient (Claude Code → Opus 4.7 across all actors)
+crumb run --goal "..." --bind verifier=gemini-cli:gemini-3.1-pro-preview  # cross-vendor verifier opt-in
 
 # D. Live studio (browser console)
 npx crumb-studio               # http://127.0.0.1:7321/  (auto-opens browser)
@@ -194,8 +200,9 @@ form is what the AGENTS.md and source comments reference for in-repo dev.
 # Mock adapter — deterministic demo, no API/subscription cost
 crumb run --goal "your game pitch" --adapter mock --idle-timeout 5000
 
-# Real run — pick a preset, or omit for ambient (entry host follows)
-crumb run --goal "your game pitch" --preset cross-3way
+# Real run — ambient default (recommended), or use --bind for per-actor overrides
+crumb run --goal "your game pitch"                                      # ambient
+crumb run --goal "your game pitch" --bind verifier=gemini-cli:gemini-3.1-pro-preview  # cross-vendor verifier
 
 # Resume a mid-flight session (re-derive state + surface continuation command)
 crumb resume <session-id>
@@ -232,7 +239,7 @@ tail -f ~/.crumb/projects/<project-id>/sessions/<session-id>/transcript.jsonl | 
 - `protocol/schema.md`           — 1-page transcript spec for humans
 - `protocol/schemas/`            — JSON Schema files for the validator (35 kinds × 11 fields × scores D1-D6)
 - `.crumb/config.toml`           — Default actor binding (Paperclip-inspired BYO)
-- `.crumb/presets/*.toml`        — Named presets: `cross-3way`, `video-research`, `mock`
+- `.crumb/presets/*.toml`        — Named presets: `video-research`, `mock` (ambient default = no preset)
 - `.claude/skills/crumb/SKILL.md` — Claude Code natural-language entry (host harness skill)
 - `.codex/agents/crumb.toml`     — Codex CLI subagent definition + MCP server registration
 - `.gemini/extensions/crumb/`    — Gemini CLI extension (manifest + GEMINI.md + commands)
@@ -295,7 +302,7 @@ Every architecture decision in this repo is grounded in `wiki/`. Before changing
 
 ### Preset
 - [`.crumb/config.toml`](./.crumb/config.toml) — default actor binding
-- [`.crumb/presets/`](./.crumb/presets/) — `cross-3way` / `video-research` / `mock`
+- [`.crumb/presets/`](./.crumb/presets/) — `video-research` / `mock` (ambient default = no preset)
 - `.crumb/config.local.toml` (gitignored) — user-personal binding override
 
 ### Design rationale (wiki/, mango-wiki subset)

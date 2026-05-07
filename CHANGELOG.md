@@ -4,6 +4,45 @@ All notable changes to Crumb are documented here. Format: [Keep a Changelog 1.1.
 
 ## [Unreleased]
 
+### Removed — `cross-3way` named preset (PR-DropCross3Way, 2026-05-07)
+
+The `cross-3way` named preset was retired. The preset baked `builder=codex / verifier=gemini-cli / rest=ambient` into the default path and was advertised as the recommended default in `crumb config` recommendations, `crumb doctor` output, and Studio's NewSessionForm chooser.
+
+**Why retired**: forcing `builder=codex` on the default path regressed output quality for Claude Code users — the entry host's stronger HTML/CSS prior (Opus 4.7) was being overridden by Codex (gpt-5.5-codex) for every build. The preset's value proposition (cross-vendor verifier for self-bias mitigation, NeurIPS 2024) is preserved as an *explicit opt-in* via per-actor `--bind` flags rather than a default that hijacks the builder slot:
+
+```bash
+# cross-vendor verifier — replaces cross-3way's verifier slot intent
+crumb run --goal "..." --bind verifier=gemini-cli:gemini-3.1-pro-preview
+
+# Codex on builder — replaces cross-3way's builder slot intent (now explicit, not default)
+crumb run --goal "..." --bind builder=codex:gpt-5.5-codex
+
+# Both stack
+crumb run --goal "..." \
+  --bind builder=codex:gpt-5.5-codex \
+  --bind verifier=gemini-cli:gemini-3.1-pro-preview
+```
+
+**Default behavior change**: `crumb config "<NL>"` now recommends **ambient** (no preset, entry host follows every actor) when no keyword matches, instead of `cross-3way`. `crumb doctor`'s `recommended_presets` array drops the `cross-3way` entry. Studio's NewSessionForm preset chooser drops the `cross-3way` chip — `ambient / video-research / mock` remain.
+
+**Touched files (24)**:
+- `.crumb/presets/cross-3way.toml` — DELETED
+- `.crumb/presets/video-research.toml` — comment update (was comparing to cross-3way)
+- `.crumb/config.toml` — comment examples updated to `--bind` instead of `--preset cross-3way`
+- `AGENTS.md` / `GEMINI.md` / `README.md` / `README.eng.md` / `.gemini/extensions/crumb/GEMINI.md` — preset tables + Quickstart commands + Gemini-slot description; ambient promoted as ★ recommended default
+- `.claude/skills/crumb-config/SKILL.md` + `.claude/skills/crumb/SKILL.md` — recommendation enums + trigger phrases
+- `src/helpers/config.ts` — recommend logic returns `ambient` (new sentinel) when no keyword match; `KEYWORDS` enum drops the `cross` family
+- `src/helpers/doctor.ts` — `recommended_presets` array first entry switches from `cross-3way` to `ambient (no --preset)` with viable iff any host is OK
+- `src/helpers/debug.ts` — F5 self-bias suggestion swaps `cross-3way` recommendation for `--bind verifier=...` natural-language equivalent
+- `src/cli.ts` — `--preset` help text drops cross-3way example
+- `src/mcp-server.ts` + `src/mcp-write-tools.ts` — tool description enums updated
+- `src/config/model-config.ts` + `src/transcript/writer.ts` + `src/reducer/index.ts` — comments
+- `packages/studio/src/client/panels/{NewSessionForm,ServiceMap,Waterfall}.tsx` — preset chooser drops cross-3way chip + Cross-provider section comments
+- `src/protocol/validate.test.ts` — package.json `files` glob assertion swaps `cross-3way.toml` for `video-research.toml`
+- `src/summary/render.test.ts` — fixture preset name swaps to `video-research`
+
+**Migration**: existing wrapper scripts referencing `--preset cross-3way` fail with `preset not found`. Convert to per-actor `--bind` flags. Sessions in flight at the time of the PR continue to run (preset already loaded into in-memory state); only fresh `crumb run` invocations are affected.
+
 ### Changed — preset rename: drop `bagelcode-` prefix in favor of capability-named presets (2026-05-07)
 
 The two named presets shipped from v0.1 were branded with the recruitment-task project label. Crumb is now a generic multi-agent harness; the preset names should describe the binding shape, not the original use case.

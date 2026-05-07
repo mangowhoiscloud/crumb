@@ -36,23 +36,15 @@ interface Preset {
   requires: string[];
 }
 
-// PR-DropSoloSdk: solo + sdk-enterprise retired. solo was a thin label
-// over ambient; sdk-enterprise had no dedicated SDK adapter
-// implementation. Users who previously used `solo` should run with
-// preset='' (ambient — follows the entry host).
+// PR-DropSoloSdk: solo + sdk-enterprise retired (thin labels over ambient
+// without dedicated SDK adapters). PR-DropCross3Way (2026-05-07): cross-3way
+// retired — the named preset baked builder=codex / verifier=gemini-cli into
+// the default path, which forced quality regression for Claude Code users
+// (Codex's HTML/CSS prior < Opus 4.7). For cross-vendor verifier, override
+// per-actor via the Custom binding grid below or `--bind` flag instead.
 const PRESETS: Preset[] = [
-  { id: '', label: 'ambient', description: 'follow the entry host', requires: [] },
+  { id: '', label: 'ambient', description: 'follow the entry host (recommended default)', requires: [] },
   { id: 'mock', label: 'mock', description: 'deterministic, $0', requires: ['mock'] },
-  {
-    id: 'cross-3way',
-    label: 'cross-3way',
-    description: 'builder=codex · verifier=gemini-cli · rest=claude-local',
-    // v0.5 PR-Bindings — all 3 providers must be installed + authenticated.
-    // claude-local is required because planner-lead / researcher /
-    // coordinator slots fall back to ambient (= claude-local in the typical
-    // Claude Code entry). Was missing in the pre-v0.5 vanilla studio.
-    requires: ['claude-local', 'codex-local', 'gemini-cli-local'],
-  },
   {
     id: 'video-research',
     label: 'video-research',

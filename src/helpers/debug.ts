@@ -93,7 +93,8 @@ export function diagnose(transcript: Message[], state: CrumbState): FaultDetecti
     name: 'self-bias risk (verifier provider == builder provider)',
     detected: !!sameProvider,
     evidence_msg_id: sameProvider?.id,
-    suggested_action: 'cross-provider preset (cross-3way) 사용 권장',
+    suggested_action:
+      'cross-provider verifier 권장 — `crumb run --bind verifier=gemini-cli:gemini-3.1-pro-preview` 또는 `crumb model "verifier 모델을 gemini-3.1-pro-preview 로"` 로 verifier 만 다른 provider 로 묶기',
   });
 
   // F6: 무한 루프 (spec.update / build 반복)

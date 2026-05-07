@@ -1,11 +1,12 @@
 ---
 name: crumb-config
 description: >-
-  Recommend a Crumb preset (cross-3way / mock / sdk-enterprise / solo)
-  based on the user's setup intent. Trigger on "preset 추천", "추천해줘", "어떤 셋업",
-  "which preset", "suggest a config", "혼자 돌릴까", "Codex 같이 쓸까", or hints
-  about installed tools / API keys / cross-provider intent. Output: recommended
-  preset + reason + alternatives. Crumb suggests only — user picks. Read-only.
+  Recommend a Crumb preset (ambient / video-research / mock) based on the
+  user's setup intent. Trigger on "preset 추천", "추천해줘", "어떤 셋업",
+  "which preset", "suggest a config", "혼자 돌릴까", or hints about installed
+  tools / API keys. Output: recommended preset + reason + alternatives.
+  Default recommendation = ambient (no --preset, entry host follows every
+  actor). Crumb suggests only — user picks. Read-only.
   Do NOT trigger for game pitches (use `crumb` skill) or status checks (use
   `crumb-status` skill).
 ---

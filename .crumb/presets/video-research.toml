@@ -6,9 +6,11 @@
 # gemini-cli for the multimodal video path; everything else follows ambient
 # (entry harness — typically Claude Code).
 #
-# Difference vs cross-3way:
-#   - cross-3way     : 3 providers (Claude + Codex + Gemini) — full cross-provider assemble
+# Difference vs ambient (no --preset):
+#   - ambient        : every actor follows the entry host (default; Claude Code → Opus 4.7)
 #   - video-research : 1-provider ambient + Gemini CLI ONLY for researcher
+# Cross-vendor verifier (self-bias mitigation) is a per-actor `--bind` override,
+# not a named preset (PR-DropCross3Way 2026-05-07 retired the cross-3way preset).
 #
 # Resolve order (per [[bagelcode-system-architecture-v0.1]] §5.1):
 #   1. preset.actors.<name>.{harness, model} 명시 사용

@@ -19,9 +19,10 @@ when_to_use: >-
   in-flight session: "지금 어디까지 갔어?", "진행 상황 알려줘", "이거 끝난 거야?", "다음에 뭐 하면
   돼?", "what's the status?", "is it done?", "what next?" — when the SessionStart hook surfaces an
   in-flight session, route these to `mcp__crumb__crumb_status` / `mcp__crumb__crumb_suggest`
-  BEFORE spawning a new run. Also trigger on preset-intent phrases: "Codex 와 Gemini 도 같이" →
-  recommend `cross-3way`; "키 없이 돌려봐" / "demo only" → recommend `mock`;
-  "video research" / "YouTube 영상 분석" → recommend `video-research`. Do NOT
+  BEFORE spawning a new run. Also trigger on preset-intent phrases: "키 없이 돌려봐" /
+  "demo only" → recommend `mock`; "video research" / "YouTube 영상 분석" →
+  recommend `video-research`; "cross-vendor verifier" / "self-bias 회피" / "Codex 빌더" →
+  recommend per-actor `--bind` flags (no named cross-3way preset since 2026-05-07). Do NOT
   trigger on general code-review /
   debugging / library-Q&A / non-game tasks (3D, FPS, MMO, strategy with > 100 entities — Phaser
   single-file fit ❌). When in doubt, ask the user before activating.
@@ -49,7 +50,7 @@ Multi-agent collaboration tool for the Bagelcode new-IP team (mobile casual). On
 NL trigger recognition:
 - "**60초 매치-3 게임 만들어줘**", "**make a swipe-to-merge game**", "**build a 30s clicker**" — casual game pitches
 - Explicit command: "**/crumb \<pitch\>**", "**crumb start \<pitch\>**"
-- Preset intent: "Codex + Gemini 도 같이" → `cross-3way`, "키 없이 돌려봐" → `mock`, "video research" / "YouTube 영상 분석" → `video-research`
+- Preset intent: "키 없이 돌려봐" → `mock`, "video research" / "YouTube 영상 분석" → `video-research`, "cross-vendor verifier" / "Codex 빌더" → per-actor `--bind` flags (no named cross-3way preset since 2026-05-07; explain the binding override path)
 - **Mid-flight follow-up** (right after the SessionStart hook surfaces an in-flight session): "지금 어디까지 갔어?", "진행 상황", "이거 끝났어?", "what's the status?" → route to `mcp__crumb__crumb_status` + `mcp__crumb__crumb_suggest` instead of spawning a new session
 
 Do NOT activate on:
@@ -75,7 +76,7 @@ From the user's utterance:
 - **goal** string — strip `/crumb` prefix, Korean particles, sentence-ending markers like "만들어줘".
 - **preset** — only use what the user explicitly named. Otherwise ambient (follow the entry host; Crumb does NOT force a default).
   - Only when the user asks "어떤 preset 있어?" / "추천해줘" → run `crumb doctor` and show the preset list, then defer the choice.
-  - When the user names a preset ("cross-3way", "video-research", "mock") → pass it through verbatim.
+  - When the user names a preset ("video-research", "mock") → pass it through verbatim. The `cross-3way` named preset was retired 2026-05-07 — if user types it, recommend per-actor `--bind` flags instead (e.g. `--bind builder=codex --bind verifier=gemini-cli:gemini-3.1-pro-preview`).
   - When user intent ("키 없이 돌려봐") and an explicit name conflict, the explicit name wins.
 
 → Core principle: **provider × harness × model is the user's call.** Crumb is a helper, never a default-setter (Anthropic 2026-03 "wrong tradeoff" lesson).
@@ -224,14 +225,17 @@ Reads the adapter-native session id (Claude Code `--resume` / Codex `--thread`) 
 
 | Preset | Composition | Install / auth required | Use case |
 |---|---|---|---|
-| **(no preset)** ambient | Follows the entry host (e.g. claude-code + claude-opus-4-7) — Crumb does NOT decide bindings | One auth on the entry host | Simple entry, use the env as-is. **Single-host environments (e.g. Claude Max only) live here.** |
-| **`cross-3way`** | builder=codex+gpt-5.5-codex / verifier=gemini-cli+gemini-3.1-pro-preview / rest=ambient | claude + codex + gemini, 3 auths | **Use case — cross-provider demo**: targets the Bagelcode mail's "Claude Code, Codex, Gemini CLI 등 동시 사용". matrix C2 cross-assemble (CP-WBFT / MAR / Lanham 0.32→0.89). |
-| **`video-research`** | researcher=gemini-cli+gemini-3.1-pro-preview / rest=ambient | claude + gemini, 2 auths | **Use case — video evidence path**: gameplay clip → mechanic extraction. researcher only, single-provider for the rest. |
+| **(no preset)** ambient ★ | Every actor follows the entry host (Claude Code → Opus 4.7) — Crumb does NOT decide bindings | One auth on the entry host | **Recommended default** — strongest model your env offers across every actor. |
+| **`video-research`** | researcher=gemini-sdk (Gemini 3.1 Pro video Part) / rest=ambient | claude + GEMINI_API_KEY | **Use case — video evidence path**: gameplay clip → mechanic extraction. |
 | **`mock`** | All actors = mock adapter, deterministic | 0 | **Use case — CI / evaluator env**: works without keys, replay-deterministic |
 
 → Detailed preset format: `.crumb/presets/*.toml`. **The user picks**. Crumb does not guess or force.
 
-**Cross-provider is not a separate mode — it is a use-case label on some of the presets above.** The v2 `--cross-provider` binary flag is retired. When the user wants cross-provider, name the preset explicitly.
+**Cross-vendor verifier (self-bias mitigation)** is no longer a named preset. PR-DropCross3Way (2026-05-07) retired `cross-3way` because baking `builder=codex / verifier=gemini-cli` into the default forced quality regression on Claude Code users (Codex's HTML/CSS prior < Opus 4.7). Use per-actor binding override:
+```bash
+crumb run --goal "..." --bind verifier=gemini-cli:gemini-3.1-pro-preview
+```
+For "Codex on builder" specifically: `--bind builder=codex:gpt-5.5-codex`. Both bindings stack.
 
 ## Actor split (v0.1)
 
@@ -311,7 +315,7 @@ Applies immediately during the running session (`reducer → progress_ledger.ada
 
 ### C. Startup swap — `--preset <name>`
 
-`crumb run --goal "..." --preset cross-3way` (and equivalents) decides the session's bindings in one shot. Preset files live at `.crumb/presets/*.toml`; `crumb config "<NL>"` recommends which preset fits a use case (no force — the user picks).
+`crumb run --goal "..." --preset video-research` (and per-actor `--bind` overlays) decides the session's bindings in one shot. Preset files live at `.crumb/presets/*.toml`; `crumb config "<NL>"` recommends which preset fits a use case (no force — the user picks). ambient (no `--preset`) is the recommended default — entry host follows every actor.
 
 ### One-glance — "Swap X to Y"
 
@@ -350,5 +354,5 @@ Applies immediately during the running session (`reducer → progress_ledger.ada
 - `agents/specialists/` — concept-designer / visual-designer (planner inline) + game-design.md (binding contract: §1 envelope + §3 video evidence schema + §5 DESIGN.md synth format, inline-read by researcher / planner / builder / verifier)
 - `agents/_event-protocol.md` — `crumb event` usage spec
 - `protocol/schemas/message.schema.json` — 39-kind transcript schema (v0.1)
-- `.crumb/config.toml` + `.crumb/presets/{cross-3way,video-research,mock}.toml` — preset system
+- `.crumb/config.toml` + `.crumb/presets/{video-research,mock}.toml` — preset system (ambient default = no preset)
 - `skills/{tdd-iron-law,verification-before-completion,code-review-protocol,parallel-dispatch,subagent-spawn}.md` — 5 procedural skills
