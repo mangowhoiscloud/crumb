@@ -22,6 +22,7 @@ import { reduce } from '../reducer/index.js';
 import { initialState, type CrumbState } from '../state/types.js';
 import { tail, readAll } from '../transcript/reader.js';
 import { getTranscriptWriter } from '../transcript/writer.js';
+import { loadSnapshot, writeSnapshot } from '../transcript/snapshot.js';
 import { dispatch, type DispatcherDeps } from '../dispatcher/live.js';
 import {
   loadBindingsOnly,
@@ -271,9 +272,28 @@ export async function runSession(opts: RunOptions): Promise<{ state: CrumbState 
         `If this is stale, remove ${opts.sessionDir}/.crumb-lock and retry.`,
     );
   }
+  // PR-γ snapshot acceleration. Try to load <sessionDir>/.crumb/state.snapshot.json
+  // (written at session end by finish() below). When valid, seed `state`
+  // from it and replay only the delta after `replay_end_offset` — saves the
+  // full readAll + reduce loop on resume of large sessions. Snapshot is
+  // *derived*, never authoritative: any divergence (state_version mismatch /
+  // transcript prefix hash mismatch / parse failure) returns null and the
+  // full-replay path runs unchanged. See wiki/synthesis/bagelcode-readpath-
+  // persistence-2026-05-07.md §4 for the invariant audit.
   const replayEndOffset = await safeStatSize(transcriptPath);
-  const replayed = await readAll(transcriptPath);
+  const snap = await loadSnapshot(opts.sessionDir, transcriptPath);
+  let replayed: Message[];
   let alreadyStarted = false;
+  if (snap) {
+    state = snap.state;
+    // Snapshot is only ever written AFTER at least one session.start was
+    // reduced (finish() fires on `done` etc., never before session.start).
+    alreadyStarted = true;
+    // Read only the delta — events appended after the snapshot's offset.
+    replayed = await readDelta(transcriptPath, snap.replay_end_offset);
+  } else {
+    replayed = await readAll(transcriptPath);
+  }
   for (const event of replayed) {
     if (event.kind === 'session.start' && event.session_id === opts.sessionId) {
       alreadyStarted = true;
@@ -419,6 +439,21 @@ export async function runSession(opts: RunOptions): Promise<{ state: CrumbState 
       inboxHandle?.stop();
       void artifactHandle?.close();
       releaseLease(opts.sessionDir);
+      // PR-γ — write snapshot at session end so the next `crumb resume` /
+      // Studio cold-start can skip the full readAll + reduce loop. Best-
+      // effort: errors logged, never block finish (snapshot is opportunistic
+      // cache, not authoritative). Use the latest known transcript size as
+      // the watermark — captures every event up to and including the
+      // terminal `done` / `session.end` write.
+      void Promise.resolve().then(async () => {
+        try {
+          const offset = await safeStatSize(transcriptPath);
+          await writeSnapshot(opts.sessionDir, transcriptPath, offset, result.state);
+        } catch {
+          // writeSnapshot already swallows + logs; this catch is belt-and-
+          // braces in case the safeStatSize call itself throws.
+        }
+      });
       // Emit summary + exports asynchronously; resolve outer promise after.
       void emitSummary(result.state).then(() => resolveOuter(result));
     };
@@ -643,5 +678,37 @@ async function safeStatSize(path: string): Promise<number> {
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return 0;
     throw e;
+  }
+}
+
+/**
+ * PR-γ snapshot acceleration helper. Read transcript events starting at
+ * the given byte offset. Mirrors `JsonlTail.pull()` shape (packages/studio)
+ * and the snapshot module's own `readFromOffset`, but inline here so the
+ * coordinator's replay path stays a self-contained read + reduce loop.
+ * No streaming / chokidar — one-shot delta read on resume cold-start.
+ */
+async function readDelta(transcriptPath: string, offset: number): Promise<Message[]> {
+  const fhMod = await import('node:fs/promises');
+  const fh = await fhMod.open(transcriptPath, 'r');
+  try {
+    const stat = await fh.stat();
+    if (stat.size <= offset) return [];
+    const buf = Buffer.alloc(stat.size - offset);
+    await fh.read(buf, 0, buf.length, offset);
+    const text = buf.toString('utf-8');
+    const out: Message[] = [];
+    for (const rawLine of text.split('\n')) {
+      const line = rawLine.replace(/\r$/, '').trim();
+      if (line.length === 0) continue;
+      try {
+        out.push(JSON.parse(line) as Message);
+      } catch {
+        // skip malformed line — same tolerance as readAll / JsonlTail
+      }
+    }
+    return out;
+  } finally {
+    await fh.close();
   }
 }
