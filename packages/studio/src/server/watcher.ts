@@ -9,7 +9,7 @@
  * treat both identically.
  */
 
-import { readFile } from 'node:fs/promises';
+import { open, readFile } from 'node:fs/promises';
 
 import chokidar, { type FSWatcher } from 'chokidar';
 
@@ -218,27 +218,41 @@ interface SessionStartHints {
   preset: string | null;
 }
 
+// PR-β1 audit B5 — was `readFile(path, 'utf8')` which loaded the entire
+// transcript (up to ~25 MB on 5K-event sessions, ~250 MB on 50K) into RAM
+// just to read the first 30 lines. Bench measurement (scripts/bench-read-
+// paths.mjs) showed 54.6ms on 50K-event transcripts; 16 KB byte-range read
+// drops it to 0.19ms — a 290× speedup on the worst case + zero RSS spike.
+// First 30 lines fit comfortably in 16 KB (typical event line < 500 B).
+// See wiki/synthesis/bagelcode-readpath-persistence-2026-05-07.md §1 + §6.
 async function peekSessionStart(path: string): Promise<SessionStartHints> {
   let goal: string | null = null;
   let preset: string | null = null;
   try {
-    const raw = await readFile(path, 'utf8');
-    const lines = raw.split('\n').slice(0, 30);
-    for (const rawLine of lines) {
-      const line = rawLine.replace(/\r$/, '').trim();
-      if (line.length === 0) continue;
-      let evt: StudioMessage;
-      try {
-        evt = JSON.parse(line) as StudioMessage;
-      } catch {
-        continue;
+    const fh = await open(path, 'r');
+    try {
+      const buf = Buffer.alloc(16 * 1024);
+      const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+      const raw = buf.toString('utf8', 0, bytesRead);
+      const lines = raw.split('\n').slice(0, 30);
+      for (const rawLine of lines) {
+        const line = rawLine.replace(/\r$/, '').trim();
+        if (line.length === 0) continue;
+        let evt: StudioMessage;
+        try {
+          evt = JSON.parse(line) as StudioMessage;
+        } catch {
+          continue;
+        }
+        if (evt.kind === 'goal' && !goal) goal = evt.body ?? null;
+        if (evt.kind === 'session.start') {
+          const data = (evt.data ?? {}) as Record<string, unknown>;
+          if (typeof data.preset === 'string') preset = data.preset;
+        }
+        if (goal && preset) break;
       }
-      if (evt.kind === 'goal' && !goal) goal = evt.body ?? null;
-      if (evt.kind === 'session.start') {
-        const data = (evt.data ?? {}) as Record<string, unknown>;
-        if (typeof data.preset === 'string') preset = data.preset;
-      }
-      if (goal && preset) break;
+    } finally {
+      await fh.close();
     }
   } catch {
     // ignore

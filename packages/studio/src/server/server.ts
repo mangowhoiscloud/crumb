@@ -351,7 +351,16 @@ async function serveSessions(
           derived_state_reason: classification?.done_reason ?? null,
           last_activity_at: classification?.last_activity_at ?? null,
           done_reason: classification?.done_reason ?? null,
-          history,
+          // PR-β1 audit B2 — `history` was the entire transcript array
+          // (~25 MB on 5K events / ~250 MB on 50K) shipped on every sidebar
+          // refresh. The sidebar only needs goal/preset/metrics/state for the
+          // chip — the full history is consumed via /api/sessions/<id>/stream
+          // (or on-demand /api/sessions/<id>) when the user actually clicks.
+          // Stripping the field cuts response size by ~99% with no client
+          // change required (NewSessionList only reads the kept fields).
+          // See wiki/synthesis/bagelcode-readpath-persistence-2026-05-07.md §1
+          // and bagelcode-studio-readpath-audit-2026-05-06.md §B2.
+          history_event_count: history.length,
         };
       },
     ),
@@ -914,8 +923,14 @@ async function serveArtifactFile(
     res.end('path escapes artifacts/');
     return;
   }
+  // PR-β1 audit B4 — was `readFile(target)` which loads the entire file
+  // into a Buffer (RSS spike up to 5 MB / request, 100 MB on large
+  // game.html bundles). Stream via `createReadStream().pipe(res)` so the
+  // file ships in chunks without RAM pressure. Mirrors per-actor log
+  // endpoint at server.ts:724. See wiki/synthesis/bagelcode-readpath-
+  // persistence-2026-05-07.md §1 + audit-2026-05-06 §B4.
   try {
-    const buf = await readFile(target);
+    await stat(target);
     const ext = decoded.split('.').pop()?.toLowerCase() ?? '';
     const contentType =
       ext === 'html'
@@ -937,7 +952,13 @@ async function serveArtifactFile(
                       : 'application/octet-stream';
     res.setHeader('content-type', contentType);
     res.setHeader('cache-control', 'no-cache');
-    res.end(buf);
+    const stream = createReadStream(target);
+    stream.on('error', () => {
+      if (!res.headersSent) res.statusCode = 500;
+      res.end();
+    });
+    stream.pipe(res);
+    return;
   } catch {
     res.statusCode = 404;
     res.setHeader('content-type', 'text/plain; charset=utf-8');
@@ -1001,8 +1022,14 @@ async function serveVersionArtifact(
     res.end('path escapes artifacts/');
     return;
   }
+  // PR-β1 audit B4 — was `readFile(target)` which loads the entire file
+  // into a Buffer (RSS spike up to 5 MB / request, 100 MB on large
+  // game.html bundles). Stream via `createReadStream().pipe(res)` so the
+  // file ships in chunks without RAM pressure. Mirrors per-actor log
+  // endpoint at server.ts:724. See wiki/synthesis/bagelcode-readpath-
+  // persistence-2026-05-07.md §1 + audit-2026-05-06 §B4.
   try {
-    const buf = await readFile(target);
+    await stat(target);
     const ext = decoded.split('.').pop()?.toLowerCase() ?? '';
     const contentType =
       ext === 'html'
@@ -1024,7 +1051,13 @@ async function serveVersionArtifact(
                       : 'application/octet-stream';
     res.setHeader('content-type', contentType);
     res.setHeader('cache-control', 'no-cache');
-    res.end(buf);
+    const stream = createReadStream(target);
+    stream.on('error', () => {
+      if (!res.headersSent) res.statusCode = 500;
+      res.end();
+    });
+    stream.pipe(res);
+    return;
   } catch {
     res.statusCode = 404;
     res.setHeader('content-type', 'text/plain; charset=utf-8');
