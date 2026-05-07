@@ -44,7 +44,7 @@ const PRESETS: Preset[] = [
   { id: '', label: 'ambient', description: 'follow the entry host', requires: [] },
   { id: 'mock', label: 'mock', description: 'deterministic, $0', requires: ['mock'] },
   {
-    id: 'bagelcode-cross-3way',
+    id: 'cross-3way',
     label: 'cross-3way',
     description: 'builder=codex · verifier=gemini-cli · rest=claude-local',
     // v0.5 PR-Bindings — all 3 providers must be installed + authenticated.
@@ -54,7 +54,7 @@ const PRESETS: Preset[] = [
     requires: ['claude-local', 'codex-local', 'gemini-cli-local'],
   },
   {
-    id: 'bagelcode-video-research',
+    id: 'video-research',
     label: 'video-research',
     description: 'researcher=gemini-sdk (Gemini 3.1 Pro video Part), rest=ambient',
     // PR-VideoFlow-Round2 — gemini-sdk is the only path that ingests

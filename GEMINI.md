@@ -27,7 +27,7 @@ The `.gemini/extensions/crumb/` extension provides:
 - `gemini-extension.json` — manifest with MCP server registration
 - `GEMINI.md` (extension-scoped) — Gemini's role within the active preset
 
-### Gemini's role in `bagelcode-cross-3way` (default preset)
+### Gemini's role in `cross-3way` (default preset)
 
 | Actor | Binding |
 |---|---|

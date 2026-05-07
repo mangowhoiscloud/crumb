@@ -102,7 +102,7 @@ function fixture(): { transcript: Message[]; state: ReturnType<typeof initialSta
 describe('renderSummary', () => {
   it('produces a valid HTML doc with all 5 sections', () => {
     const { transcript, state } = fixture();
-    const html = renderSummary(transcript, state, { presetName: 'bagelcode-cross-3way' });
+    const html = renderSummary(transcript, state, { presetName: 'cross-3way' });
     expect(html).toMatch(/<!DOCTYPE html>/);
     expect(html).toContain('id="artifacts"');
     expect(html).toContain('id="scorecard"');

@@ -11,7 +11,7 @@ Crumb is a multi-agent harness in which 6 actors (coordinator + planner-lead + r
 
 Natural-language goal → spec → build → qa_check (deterministic) → verify (CourtEval inline) → done.
 
-## Gemini's slot (default preset bagelcode-cross-3way)
+## Gemini's slot (default preset cross-3way)
 
 - coordinator: ambient (gemini-cli)
 - planner-lead: ambient (gemini-cli)

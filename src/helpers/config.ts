@@ -27,12 +27,12 @@ const KEYWORDS: Array<{ patterns: RegExp[]; preset: string; reason: string }> = 
   },
   {
     patterns: [/cross/i, /3.*에이전트/, /codex.*gemini/i, /다양한/, /동시/, /협업/, /default/i],
-    preset: 'bagelcode-cross-3way',
+    preset: 'cross-3way',
     reason: '메일 verbatim 정조준. builder=Codex / verifier=Gemini cross-vendor 협업.',
   },
   {
     patterns: [/video/i, /youtube/i, /비디오/, /영상/, /multimodal/i, /멀티모달/],
-    preset: 'bagelcode-video-research',
+    preset: 'video-research',
     reason: 'video evidence 가 dominant input. researcher 만 gemini-cli 로 명시 binding.',
   },
 ];
@@ -54,11 +54,11 @@ export function recommendPreset(
 
   // Default fallback when no keyword matches
   const alternatives = listPresets(projectRoot)
-    .filter((p) => p !== 'bagelcode-cross-3way')
+    .filter((p) => p !== 'cross-3way')
     .map((p) => ({ preset: p, when: alternativeWhen(p) }));
 
   return {
-    recommended: 'bagelcode-cross-3way',
+    recommended: 'cross-3way',
     reason:
       '키워드 매칭 안 됨 → default 추천. 메일 verbatim 정조준 (Claude Code + Codex + Gemini 3 에이전트).',
     alternatives,
@@ -69,9 +69,9 @@ function alternativeWhen(preset: string): string {
   switch (preset) {
     case 'mock':
       return 'CI / deterministic demo / 어느 도구도 미설치 시';
-    case 'bagelcode-cross-3way':
+    case 'cross-3way':
       return '3 에이전트 모두 사용 (default)';
-    case 'bagelcode-video-research':
+    case 'video-research':
       return 'video evidence 가 핵심 input + 1-provider 환경';
     default:
       return '';

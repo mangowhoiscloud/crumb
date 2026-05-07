@@ -1,6 +1,6 @@
-# bagelcode-cross-3way (★ default, recommended)
+# cross-3way (★ default, recommended)
 #
-# 메일 verbatim 정조준: "Claude Code, Codex, Gemini CLI 등 다양한 에이전트를 동시에 사용".
+# 3-provider cross-assemble: Claude Code (planner) + Codex (builder) + Gemini CLI (verifier).
 # coordinator/planner-lead = ambient (entry harness 따라감).
 # builder    = Codex                 (구현)
 # verifier   = Gemini CLI            (검증, multimodal screenshot grading)
@@ -13,7 +13,7 @@
 #                                     path went through gemini-sdk, but that
 #                                     adapter is removed and gemini-cli is
 #                                     the single Gemini route now.
-# cross-provider self-bias mitigation (NeurIPS 2024 self-recognition cure).
+# Cross-provider verifier mitigates self-bias (NeurIPS 2024 self-recognition cure).
 #
 # Resolve order (per [[bagelcode-system-architecture-v0.1]] §5.1):
 #   1. preset.actors.<name>.{harness, model} 명시 사용
@@ -22,8 +22,8 @@
 #   4. system fallback (claude-code + claude-sonnet-4-6)
 
 [meta]
-name = "bagelcode-cross-3way"
-description = "베이글코드 신작팀 (Claude Code + Codex + Gemini CLI 동시 사용 환경) 정조준 default"
+name = "cross-3way"
+description = "3-provider cross-assemble (Claude Code + Codex + Gemini CLI). builder=Codex, verifier=Gemini CLI multimodal grading, rest=ambient. Cross-provider verifier mitigates self-bias per NeurIPS 2024."
 recommended = true
 schema = "crumb/v0.1"
 

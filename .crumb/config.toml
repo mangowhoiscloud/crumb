@@ -35,7 +35,7 @@ enabled = true
 # v0.3.1 default — every actor uses the user's local entry host (claude-code in
 # Claude Code sessions). This keeps a fresh checkout single-auth: the user only
 # needs the host they already have, no codex / gemini login required to demo.
-# Cross-provider runs remain available via `crumb run --preset bagelcode-cross-3way`,
+# Cross-provider runs remain available via `crumb run --preset cross-3way`,
 # which overrides builder → codex + verifier → gemini-cli at session-start time.
 # This file is the user-overridable seed; per-session presets win when chosen.
 
@@ -62,7 +62,7 @@ effort = "high"
 
 # Verifier extended thinking — highest leverage actor per Snell ICLR 2025.
 # Defaults to ambient claude-code so a single-auth checkout works; switch via
-# `crumb model "verifier 모델을 gemini-3.1-pro-preview 로"` or `--preset bagelcode-cross-3way`
+# `crumb model "verifier 모델을 gemini-3.1-pro-preview 로"` or `--preset cross-3way`
 # when cross-provider self-bias mitigation is desired.
 [actors."verifier"]
 harness = "claude-code"

@@ -4,6 +4,17 @@ All notable changes to Crumb are documented here. Format: [Keep a Changelog 1.1.
 
 ## [Unreleased]
 
+### Changed — preset rename: drop `bagelcode-` prefix in favor of capability-named presets (2026-05-07)
+
+The two named presets shipped from v0.1 were branded with the recruitment-task project label. Crumb is now a generic multi-agent harness; the preset names should describe the binding shape, not the original use case.
+
+- `bagelcode-cross-3way` → **`cross-3way`** (3-provider cross-assemble: Claude Code planner + Codex builder + Gemini CLI verifier).
+- `bagelcode-video-research` → **`video-research`** (1-provider ambient + Gemini CLI for researcher only — for environments without Codex Plus).
+
+Capability semantics + actor binding identical to before; only the names + descriptions changed. Preset comments stripped of "Bagelcode mail" framing — pure capability descriptions.
+
+Touches: `.crumb/presets/*.toml` (rename + meta.name + comment scrub), `AGENTS.md`/`CLAUDE.md`/`GEMINI.md`/`README.md`/`README.eng.md`/`README.ko.md` preset tables, `.crumb/config.toml` comments, `.gemini/extensions/crumb/GEMINI.md` slot description, `.claude/skills/crumb*/SKILL.md` (3 skill descriptions), Studio's `NewSessionForm.tsx` preset chooser, and runtime references in `src/{cli, helpers/{config,doctor,debug}, mcp-server, mcp-write-tools, config/model-config, transcript/writer, reducer/index, summary/render.test, protocol/validate.test}.ts`. No behavior change. Existing sessions referencing the old names continue to work via preset-loader's name lookup, but `crumb run --preset bagelcode-cross-3way` will fail with "preset not found" — users on the old name need to update their command. Migration: 1-line `sed -i 's|bagelcode-cross-3way|cross-3way|g'` in any wrapper scripts.
+
 ### Added — researcher Stage 2 plan-driven research via planner Phase 1.5 (PR #263, 2026-05-06)
 
 Implements Magentic-One Task Ledger pattern (arXiv 2411.04468 §3.1) for the Stage 2 researcher synthesis path. After Stage 1 video extraction (gemini-sdk) completes, planner-lead runs a Phase 1.5 spawn that emits one `step.research_plan` event with the deterministic `web_searches` / `wiki_reads` / `stop_when` set; researcher Stage 2 executes ONLY that plan.
@@ -179,8 +190,8 @@ PR #230 was reopened as Round 2 with a re-introduced minimal gemini-sdk adapter 
 - **Coordinator**: `GeminiSdkAdapter` re-imported and re-registered.
 - **Health probe**: `src/helpers/adapter-health.ts` re-adds the `'gemini-sdk'` env probe (`GOOGLE_API_KEY ?? GEMINI_API_KEY`).
 - **Studio doctor**: `gemini-sdk` row re-added to the catalogue (5 entries again). `probeAdapters` now accepts both `GEMINI_API_KEY` and `GOOGLE_API_KEY` for the `gemini-sdk` row, mirroring the adapter's own resolution.
-- **NewSessionForm**: Video research toggle visibility keys on `gemini-sdk` (was `gemini-cli-local` in Round 1). `bagelcode-video-research` chip's `requires` updated.
-- **Preset**: `bagelcode-video-research.toml` rebinds researcher to `harness="gemini-sdk"` with deprecation note explaining the Round 1 → Round 2 reversal.
+- **NewSessionForm**: Video research toggle visibility keys on `gemini-sdk` (was `gemini-cli-local` in Round 1). `video-research` chip's `requires` updated.
+- **Preset**: `video-research.toml` rebinds researcher to `harness="gemini-sdk"` with deprecation note explaining the Round 1 → Round 2 reversal.
 - **Sandwich** (`agents/researcher.md`): §2 leader rewritten to admit reality — "the adapter, not this sandwich or the LLM, owns the SDK call. You read this as the prompt body the SDK pairs with the video Part." Drops the misleading "gemini-cli native YouTube URL ingestion" claim.
 - **Tests**: 3 new doctor cases (`gemini-sdk` env-keyed: missing both / GEMINI_API_KEY set / GOOGLE_API_KEY fallback). 5-entry catalogue assertion. Reducer test asserts `gemini-sdk` (not `gemini-local`) for video case. Total: 581 tests pass (was 578).
 - **`@google/genai` v1.52.0** added as production dependency (was previously absent — PR #228 dropped it). Lazy-loaded via dynamic import so non-video sessions don't pay the install cost.
@@ -205,13 +216,13 @@ End-to-end fix: URLs now flow `goal.data.video_refs → state.goal_video_refs �
 
 ### Removed — PR-DropSoloSdk: solo + sdk-enterprise presets retired (2026-05-05)
 
-User directive: `solo` was a thin label over ambient with no real binding distinction, and `sdk-enterprise` had no dedicated SDK adapter — the `anthropic-sdk` / `openai-sdk` / `google-sdk` harness values rebound to the same `*-local` CLI subprocesses, so it was nominal. Catalogue is now 3 presets: `bagelcode-cross-3way` / `bagelcode-video-research` / `mock`. For "single-host" environments (Claude Max only), users should run without `--preset` (ambient — entry host follows).
+User directive: `solo` was a thin label over ambient with no real binding distinction, and `sdk-enterprise` had no dedicated SDK adapter — the `anthropic-sdk` / `openai-sdk` / `google-sdk` harness values rebound to the same `*-local` CLI subprocesses, so it was nominal. Catalogue is now 3 presets: `cross-3way` / `video-research` / `mock`. For "single-host" environments (Claude Max only), users should run without `--preset` (ambient — entry host follows).
 
 - **Deleted**: `.crumb/presets/solo.toml`, `.crumb/presets/sdk-enterprise.toml`.
 - **Recommendation tables updated**:
-  - `src/helpers/config.ts#KEYWORDS` — solo / sdk-enterprise rules removed; new `bagelcode-video-research` rule added (matches `video` / `youtube` / `비디오` / `영상` / `multimodal`).
-  - `src/helpers/doctor.ts` — `recommended_presets` swaps the `solo` row for `bagelcode-video-research` (viable when claude + gemini both authed).
-- **Tool descriptions**: `src/cli.ts`, `src/mcp-server.ts`, `src/mcp-write-tools.ts` enumerate `bagelcode-cross-3way / bagelcode-video-research / mock` instead of the dropped names.
+  - `src/helpers/config.ts#KEYWORDS` — solo / sdk-enterprise rules removed; new `video-research` rule added (matches `video` / `youtube` / `비디오` / `영상` / `multimodal`).
+  - `src/helpers/doctor.ts` — `recommended_presets` swaps the `solo` row for `video-research` (viable when claude + gemini both authed).
+- **Tool descriptions**: `src/cli.ts`, `src/mcp-server.ts`, `src/mcp-write-tools.ts` enumerate `cross-3way / video-research / mock` instead of the dropped names.
 - **Studio**: `NewSessionForm.tsx` PRESETS array swaps `solo` + `sdk-enterprise` chips for a `video-research` chip; ambient + mock + cross-3way + video-research = 4 chips.
 - **Docs**: AGENTS.md, README.md, `.claude/skills/crumb/SKILL.md` preset tables updated; deprecation note added pointing single-host users at ambient and signaling that `sdk-enterprise` can be reintroduced if real SDK adapters land.
 - **Stale specialist ref**: `agents/specialists/researcher.md` was promoted to its own actor in v0.3.0 and the file no longer exists. `mock.toml` carried a dead `specialists.planner-lead.research` pointer to it; that line is removed (preset-loader does not consume the key, so the reference was cosmetic-but-misleading). The remaining presets did not have the dead ref.
@@ -225,7 +236,7 @@ User directive ("어댑터 리스트에서 Gemini sdk 제거해 — 라우팅할
 - **Health probe**: `src/helpers/adapter-health.ts` drops the `'gemini-sdk'` GEMINI_API_KEY case.
 - **Dispatcher**: `src/dispatcher/live.ts#inferBindingFromAdapter` drops the `'gemini-sdk'` case (the adapter id no longer exists at runtime).
 - **Studio**: `packages/studio/src/server/doctor.ts` drops the gemini-sdk row (catalogue is now 4 entries: claude-local / codex-local / gemini-cli-local / mock); `NewSessionForm.tsx` Video research toggle now keys only on `gemini-cli-local`; `sdk-enterprise` chip's `requires` rebinds to `gemini-cli-local`. doctor.test updated for the 4-entry catalogue.
-- **Presets**: `bagelcode-cross-3way.toml` researcher comment updated; `bagelcode-video-research.toml` switches researcher binding from `harness="gemini-sdk"` to `harness="gemini-cli"`.
+- **Presets**: `cross-3way.toml` researcher comment updated; `video-research.toml` switches researcher binding from `harness="gemini-sdk"` to `harness="gemini-cli"`.
 - **Sandwiches + docs**: `agents/researcher.md`, `agents/planner-lead.md`, `AGENTS.md`, `.gemini/extensions/crumb/GEMINI.md`, `.claude/skills/crumb/SKILL.md`, `src/helpers/explain.ts`, `src/cli.ts` / `src/loop/coordinator.ts` videoRefs comments — all gemini-sdk references retargeted to gemini-cli.
 
 Why now: 2026-05-05 verification round (01KQVA61 HSR TPS 3D session) showed the dispatcher's adapter health probe silently substituted gemini-sdk → claude-local because `GEMINI_API_KEY` was unset, so the video URL was never analyzed (researcher's own emitted note: _"video_refs present (1 HSR YouTube Shorts URL) but adapter=claude-local does not provide native YouTube/video ingestion"_). gemini-cli authenticates via Google OAuth (`gemini` login → `~/.gemini/oauth_creds.json`) which the user already has — one auth path instead of two, and the OAuth-bound subscription tier is ToS-clean for 3rd-party orchestration.
@@ -319,7 +330,7 @@ Surfaces in the React studio everything PR #214 landed on the backend: the 3-tie
 - **AdapterSetupModal** (new component) — click any AdapterRow → modal opens with state-aware copy + copyable commands (re-login / first install / first login / login if needed). Re-check refetches /api/doctor; Esc closes; backdrop click closes.
 - **Waterfall cost strip** — sticky SVG above lane scroll. Cumulative tokens area (filled blue) + cumulative cost line (orange) sampled at every agent.stop with metadata.{tokens_in/out, cost_usd}. OTel GenAI semantic-conventions alignment + Phoenix Arize layered chart pattern. Empty when no usage emitted yet (mock sessions).
 - **Per-lane density heatmap** — bin every step._ / build / qa.result / judge.score / artifact.created / handoff._ / spec / spec.update / error / note / user.intervene event into 1-second buckets keyed by actor; render as stepped CSS linear-gradient backdrop on the lane track (Tufte horizon-graph compression + zero extra row cost).
-- **NewSessionForm** — `bagelcode-cross-3way` preset chip now requires all 3 providers (claude-local + codex-local + gemini-cli-local); body.bindings overlays preset (was: ambient-only); video research toggle gates on gemini availability + serializes to body.video_refs[].
+- **NewSessionForm** — `cross-3way` preset chip now requires all 3 providers (claude-local + codex-local + gemini-cli-local); body.bindings overlays preset (was: ambient-only); video research toggle gates on gemini availability + serializes to body.video_refs[].
 
 Tests added (47 cases, 4 files):
 
@@ -1630,7 +1641,7 @@ The v0.3.0 researcher had two paths: video → real Gemini SDK, no-video → **e
   - `true` → `gemini-sdk` (programmatic frame sampling, deterministic via cache_key)
   - `false` → `claude-local` (LLM-driven text research, runs `agents/researcher.md` step 1+3 fallback: 3-5 reference games + design lessons grounded in `wiki/`)
 - **`src/adapters/gemini-sdk.ts`** — text-only stub branch removed. If invoked without `video_refs` (e.g. user hard-bound the actor via `.crumb/config.toml`), emits `kind=error` with `data.reason=gemini_sdk_no_video_refs` explaining how to rebind. Exit code 2.
-- **`.crumb/presets/bagelcode-cross-3way.toml`** — researcher binding's `harness/provider/model` removed. The preset now defers to `pickAdapter` so one preset serves both video and text-only modes. Users who want to FORCE gemini-sdk regardless can override via `.crumb/config.toml`.
+- **`.crumb/presets/cross-3way.toml`** — researcher binding's `harness/provider/model` removed. The preset now defers to `pickAdapter` so one preset serves both video and text-only modes. Users who want to FORCE gemini-sdk regardless can override via `.crumb/config.toml`.
 - **Tests**: 294/294 (was 293; +2 reducer specs for video/no-video routing, -1 stub adapter spec, +1 error-path adapter spec). Builds on PR #41's OpenHands #5500 regression specs.
 - The runtime sandwich `agents/researcher.md` already documented step 1+3 text-only fallback (3 reference games × 3 actionable lessons grounded in wiki) — no change needed there. The fix is in routing + adapter behavior so that path actually executes.
 
@@ -1683,7 +1694,7 @@ Closes the signaling-only gap acknowledged in PR #29 (verifier extended thinking
 - **`src/dispatcher/live.ts`** — passes `binding.model` + `binding.effort` from preset / `.crumb/config.toml` resolve order through `adapter.spawn()`. claude-local + gemini-local accept the fields silently (no behavior change there yet).
 - **`src/adapters/codex-local.test.ts`** (NEW) — 10 specs covering argv composition: base flags, prompt fallback, --model presence/absence, all 3 effort values + the missing case, and the canonical flag ordering. Suite total **291/291** (was 281 + 10).
 
-Frontier backing: **Snell et al. ICLR 2025** — test-time compute 4× ≈ 14× pretrain. Verifier benefits most from `effort=high` per CourtEval ACL 2025 (multi-role judgment). With `bagelcode-cross-3way` preset binding builder=codex, this PR makes the builder spawn actually receive the codex `model_reasoning_effort=high` flag the catalog has been asserting since model-config UI shipped.
+Frontier backing: **Snell et al. ICLR 2025** — test-time compute 4× ≈ 14× pretrain. Verifier benefits most from `effort=high` per CourtEval ACL 2025 (multi-role judgment). With `cross-3way` preset binding builder=codex, this PR makes the builder spawn actually receive the codex `model_reasoning_effort=high` flag the catalog has been asserting since model-config UI shipped.
 
 Limitation acknowledged: claude-local / gemini-local effort plumbing remains API-only (extended thinking budget_tokens is not exposed via `claude -p` / `gemini -p`). SDK adapters are the next ratchet for those.
 
@@ -1704,7 +1715,7 @@ Backing: **Stureborg et al. EMNLP 2024** measured PASS-rate inflation of **+14-2
 
 - **`src/validator/anti-deception.ts`** Rule 4 — added verdict downgrade alongside the existing warn. Order: aggregate-floor check first (PASS → PARTIAL when aggregate < 24), then self-bias downgrade. Both are idempotent.
 - **`src/validator/anti-deception.test.ts`** — Rule 4 spec expanded from 1 → 4: (a) PASS → PARTIAL on self-bias, (b) cross-provider PASS unchanged, (c) self-bias FAIL stays FAIL, (d) self-bias PARTIAL stays PARTIAL. Suite total **281/281** (was 278 + 3 new specs).
-- Frontier alignment matrix moves G-A from "exposed gap" to "defended": `bagelcode-cross-3way` preset is now the recommended path (binds builder=codex/openai + verifier=gemini-cli/google → automatically passes the cross-provider gate). Ambient/solo presets that bind both to the same provider will see the new downgrade until a preset / `crumb_model "verifier 모델을 ..." ` swap restores the cross.
+- Frontier alignment matrix moves G-A from "exposed gap" to "defended": `cross-3way` preset is now the recommended path (binds builder=codex/openai + verifier=gemini-cli/google → automatically passes the cross-provider gate). Ambient/solo presets that bind both to the same provider will see the new downgrade until a preset / `crumb_model "verifier 모델을 ..." ` swap restores the cross.
 
 ### Fixed — Real subprocess RCA: planner-lead "awaiting input" stall + observability + 3 minor (2026-05-02)
 
@@ -1812,7 +1823,7 @@ Discovered while smoke-testing v0.3.0 against `--preset solo`: every real subpro
 
 - **`src/adapters/claude-local.ts`** + **`gemini-local.ts`** + **`codex-local.ts`** — when `req.prompt` is missing or whitespace-only, fall back to `'Continue your role per the system prompt.'` Codex now always receives `--prompt <text>` (no more conditional append).
 - Why a single generic kickoff is right: the sandwich (`agents/<actor>.md`) is the canonical role spec; the prompt is just the wake-up signal. Each actor's first turn is supposed to read the sandwich + `task_ledger` (via `agent-workspace`) and act. A generic kickoff doesn't bias the actor toward any particular branch.
-- This unblocks every real run with `--preset solo` / `bagelcode-cross-3way` / `sdk-enterprise`. Mock adapter was unaffected (it never touches CLI prompts).
+- This unblocks every real run with `--preset solo` / `cross-3way` / `sdk-enterprise`. Mock adapter was unaffected (it never touches CLI prompts).
 
 Closes the v0.3.0 storage refactor by giving v0.2.0-and-older users a one-shot move into the new `~/.crumb/projects/<id>/sessions/` layout.
 
