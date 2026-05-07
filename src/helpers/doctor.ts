@@ -273,17 +273,22 @@ export async function runDoctor(): Promise<DoctorReport> {
   const geminiOk = hosts[2].status === 'OK';
 
   // PR-DropSoloSdk: solo retired (was ambient + claude binary requires).
-  // For "Claude only" environments, run without --preset (ambient follows
-  // the Claude Code entry host). sdk-enterprise also retired pending real
-  // SDK adapter implementation.
+  // sdk-enterprise also retired pending real SDK adapter implementation.
+  // PR-DropCross3Way (2026-05-07): cross-3way preset removed too. The named
+  // preset baked builder=codex / verifier=gemini-cli into the default path,
+  // which forced quality regression on Claude Code users (Codex's HTML/CSS
+  // prior < Opus 4.7's). For "Claude only" environments OR for the broad
+  // default case, run without --preset (ambient follows the entry host).
+  // Cross-vendor verifier still available via per-actor binding override:
+  // `crumb run --bind verifier=gemini-cli:gemini-3.1-pro-preview`.
   const recommended_presets = [
     {
-      preset: 'cross-3way',
-      viable: claudeOk && codexOk && geminiOk,
+      preset: 'ambient (no --preset)',
+      viable: claudeOk || codexOk || geminiOk,
       reason:
-        claudeOk && codexOk && geminiOk
-          ? '✅ 3 host 모두 사용 가능. 메일 verbatim 정조준 default.'
-          : '❌ 일부 host 미로그인 — builder/verifier spawn 실패 risk',
+        claudeOk || codexOk || geminiOk
+          ? '✅ entry host 가 모든 actor 담당 (default 권장). 단일 인증으로 시작 가능.'
+          : '❌ 어느 host 도 로그인 안 됨 — mock preset 필요',
     },
     {
       preset: 'video-research',

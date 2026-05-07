@@ -35,9 +35,12 @@ enabled = true
 # v0.3.1 default — every actor uses the user's local entry host (claude-code in
 # Claude Code sessions). This keeps a fresh checkout single-auth: the user only
 # needs the host they already have, no codex / gemini login required to demo.
-# Cross-provider runs remain available via `crumb run --preset cross-3way`,
-# which overrides builder → codex + verifier → gemini-cli at session-start time.
-# This file is the user-overridable seed; per-session presets win when chosen.
+# Cross-provider runs remain available via per-actor `--bind` overrides (e.g.
+# `crumb run --bind verifier=gemini-cli:gemini-3.1-pro-preview` for cross-vendor
+# verifier). PR-DropCross3Way (2026-05-07) retired the named cross-3way preset
+# because baking codex/gemini into the default forced quality regression on
+# Claude Code users (Codex's HTML/CSS prior < Opus 4.7). This file is the
+# user-overridable seed; per-session `--bind` flags win when used.
 
 # Coordinator is a quick-thinking router (TradingAgents §4.3 split: routing
 # = quick-think model, deep reasoning = deep-think model). Hub-Ledger-Spoke
@@ -62,8 +65,9 @@ effort = "high"
 
 # Verifier extended thinking — highest leverage actor per Snell ICLR 2025.
 # Defaults to ambient claude-code so a single-auth checkout works; switch via
-# `crumb model "verifier 모델을 gemini-3.1-pro-preview 로"` or `--preset cross-3way`
-# when cross-provider self-bias mitigation is desired.
+# `crumb model "verifier 모델을 gemini-3.1-pro-preview 로"` or
+# `--bind verifier=gemini-cli:gemini-3.1-pro-preview` when cross-provider
+# self-bias mitigation is desired.
 [actors."verifier"]
 harness = "claude-code"
 model = "claude-opus-4-7"

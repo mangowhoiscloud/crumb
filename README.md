@@ -35,7 +35,7 @@ Crumb 이라는 이름은 한 가지 개발 패턴에 대한 오마주에서 출
 
 | GOAL | 충족 위치 |
 |---|---|
-| 다양한 호스트 에이전트 동시 사용 (Claude Code / Codex / Gemini CLI) | `cross-3way` preset (default) — builder=Codex, verifier=Gemini, 나머지 ambient. 3 host first-class. |
+| 다양한 호스트 에이전트 동시 사용 (Claude Code / Codex / Gemini CLI) | 4 entry path (Claude Code / Codex / Gemini / headless) + per-actor `--bind <actor>=<harness>:<model>` 으로 자유 조합. 예: `--bind verifier=gemini-cli:gemini-3.1-pro-preview` 로 cross-vendor verifier. |
 | 에이전트 간 상호 통신 | 8 actor × 35 transcript kind, actor 간 `kind=handoff.{requested,rollback}`. |
 | 사용자 개입 + 관찰 | 5 user.* event × 4 host = 20-cell matrix. 자연어 → `kind=user.intervene`. |
 | 통신 방식 / 프로토콜 / UI 자유 | JSONL transcript + 4 entry path (Claude Code / Codex / Gemini / headless). |
@@ -275,14 +275,19 @@ actor 별 `(harness × provider × model)` 결정은 **사용자가** 선택. Cr
 
 | Preset | Binding | 사용 사례 |
 |---|---|---|
-| **(no preset)** ambient | 모든 actor 가 entry host 따라감 (e.g. claude-code + claude-opus-4-7) | 가장 단순 — 인증된 환경 그대로. Claude Max 만 가진 환경도 여기 해당. |
-| **`cross-3way`** | builder=codex+gpt-5.5-codex / verifier=gemini-cli+gemini-3.1-pro-preview / 나머지 ambient | 3-provider cross-assemble — Claude Code / Codex / Gemini CLI 동시 사용 시나리오 |
-| **`video-research`** | researcher=gemini-cli+gemini-3.1-pro-preview / 나머지 ambient | gameplay 비디오가 핵심 input — researcher 만 Gemini 로 명시 binding, 나머지는 entry host |
+| **(no preset)** ambient ★ | 모든 actor 가 entry host 따라감 (Claude Code → Opus 4.7) | **권장 default**. 단일 인증으로 가장 강한 모델이 모든 actor 담당. |
+| **`video-research`** | researcher=gemini-sdk (Gemini 3.1 Pro 비디오) / 나머지 ambient | gameplay 비디오가 핵심 input — researcher 만 Gemini 로 명시 binding |
 | **`mock`** | 모든 actor = mock adapter | CI / 인증 없음 / 결정론 데모 |
 
-Preset 파일: `.crumb/presets/*.toml`. **Cross-provider 는 별도 flag 가 아닌 preset 의 한 사용 사례**.
+Preset 파일: `.crumb/presets/*.toml`.
 
-> PR-DropSoloSdk (2026-05-05) 로 `solo` 와 `sdk-enterprise` preset 을 제거. `solo` 는 ambient 와 binding 차이가 없는 라벨이었고, `sdk-enterprise` 는 별도 SDK 어댑터 구현 없이 `*-local` CLI subprocess 로 떨어지는 명목적 preset 이었음. 향후 진짜 SDK 어댑터 구현되면 `sdk-enterprise` 재도입 가능.
+**Cross-vendor verifier (self-bias 완화)** — 더 이상 별도 named preset 이 아니라 per-actor binding 으로 처리:
+```bash
+crumb run --goal "..." --bind verifier=gemini-cli:gemini-3.1-pro-preview
+```
+verifier 만 Gemini 로 묶어 multimodal screenshot grading + cross-provider self-bias 회피 (NeurIPS 2024). 다른 actor 는 entry host 의 강한 default model 유지.
+
+> PR-DropSoloSdk (2026-05-05) 로 `solo` / `sdk-enterprise` 제거. PR-DropCross3Way (2026-05-07) 로 `cross-3way` 도 제거 — `builder=codex / verifier=gemini-cli` 를 default 경로에 박아넣어 Claude Code 사용자 (Opus 4.7 사용 가능) 의 output quality 를 강제로 떨어뜨렸기 때문 (Codex 의 HTML/CSS prior < Opus 4.7). cross-vendor verifier 는 `--bind verifier=...`, "builder 에 Codex 쓰고 싶다" 는 `--bind builder=codex:gpt-5.5-codex` — 명시적 opt-in, default 침범 없음.
 
 ## Frontier 레퍼런스
 
@@ -460,7 +465,7 @@ git add .crumb/project.toml && git commit -m "chore: pin project id"
 - [protocol/schema.md](./protocol/schema.md) — 1-page transcript spec
 - [protocol/schemas/message.schema.json](./protocol/schemas/message.schema.json) — JSON Schema (draft 2020-12)
 - [.claude/skills/crumb/SKILL.md](./.claude/skills/crumb/SKILL.md) — Claude Code host harness 진입점
-- [.crumb/presets/](./.crumb/presets/) — `cross-3way` / `video-research` / `mock`
+- [.crumb/presets/](./.crumb/presets/) — `video-research` / `mock` (ambient default = no preset)
 - [wiki/](./wiki/) — 설계 rationale (mango-wiki subset, 35 page)
   - [bagelcode-system-architecture-v0.1.md](./wiki/concepts/bagelcode-system-architecture-v0.1.md) — ★ canonical v0.1 시스템 구조
   - [bagelcode-host-harness-decision.md](./wiki/synthesis/bagelcode-host-harness-decision.md) — Hybrid (Skill + headless CLI) lock

@@ -15,7 +15,7 @@
  *     (parallel-dispatch preset is P1).
  *   - Coordinator + subprocess agents both go through this writer (subprocesses via
  *     `crumb event` CLI), so single-writer-per-process is sufficient for the default
- *     bagelcode-cross-3way preset where actors run sequentially.
+ *     ambient default where actors run sequentially.
  *
  * Adapter session-id policy (forward-compat — not yet wired): the schema fields
  * `metadata.adapter_session_id` and `metadata.cache_carry_over` exist so the

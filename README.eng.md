@@ -152,9 +152,9 @@ Crumb is built around the recruiter mail's "Claude Code, Codex, Gemini CLI 등 �
 
 ```bash
 # Authenticate the providers you have:
-claude login            # Anthropic Claude Max — recommended baseline
-codex login             # OpenAI Codex Plus    — optional (enables cross-3way)
-gemini login            # Google Gemini Advanced — optional (enables cross-3way)
+claude login            # Anthropic Claude Max  — recommended baseline (Opus 4.7 across all actors)
+codex login             # OpenAI Codex Plus     — optional (enables `--bind builder=codex`)
+gemini login            # Google Gemini Advanced — optional (enables `--bind verifier=gemini-cli`)
 
 # Then either pitch in natural language from inside Claude Code:
 $ claude
@@ -178,13 +178,15 @@ Use `alias crumb='npx --prefix /path/to/crumb crumb'` in your shell rc to drop t
 
 | Preset | Binding | Use case |
 |---|---|---|
-| **(no preset)** ambient | Every actor follows the entry host (e.g. claude-code + claude-opus) | Simplest path; whatever you have authenticated |
-| **`cross-3way`** | builder=Codex / verifier=Gemini / rest=ambient | 3-provider cross-assemble — Claude Code / Codex / Gemini CLI concurrently |
+| **(no preset)** ambient ★ | Every actor follows the entry host (Claude Code → Opus 4.7) | **Recommended default**. Single auth, strongest model your env offers covers every actor. |
+| **`video-research`** | researcher=gemini-sdk (Gemini 3.1 Pro video Part) / rest=ambient | Gameplay video is the dominant input; needs GEMINI_API_KEY. |
 | **`mock`** | All actors = mock adapter, deterministic | CI / no auth / 1-second smoke |
-| **`sdk-enterprise`** | API key direct (subscription bypass) | Production / ToS-safe / enterprise key holders |
-| **`solo`** | Single entry host, single model | Minimal-setup demo |
 
-Cross-provider is **not a separate flag** — it's just one preset's use case. Preset files live at `.crumb/presets/*.toml`.
+Cross-vendor verifier (self-bias mitigation) is no longer a named preset — use per-actor binding:
+```bash
+crumb run --goal "..." --bind verifier=gemini-cli:gemini-3.1-pro-preview
+```
+Preset files live at `.crumb/presets/*.toml`. PR-DropCross3Way (2026-05-07) retired the `cross-3way` named preset because baking `builder=codex / verifier=gemini-cli` into the default forced quality regression on Claude Code users. PR-DropSoloSdk (2026-05-05) retired `solo` and `sdk-enterprise` similarly.
 
 ---
 
@@ -448,7 +450,7 @@ A 200-page vault will not survive full-vault scans — the primitives above are 
 - [protocol/schema.md](./protocol/schema.md) — 1-page transcript spec
 - [protocol/schemas/message.schema.json](./protocol/schemas/message.schema.json) — JSON Schema (draft 2020-12)
 - [.claude/skills/crumb/SKILL.md](./.claude/skills/crumb/SKILL.md) — Claude Code host harness entry
-- [.crumb/presets/](./.crumb/presets/) — `cross-3way` / `mock` / `sdk-enterprise` / `solo`
+- [.crumb/presets/](./.crumb/presets/) — `video-research` / `mock` (ambient default = no preset)
 - [wiki/](./wiki/) — Design rationale (subset of mango-wiki, 35 pages)
 - [CHANGELOG.md](./CHANGELOG.md) — release notes (Keep a Changelog 1.1.0)
 

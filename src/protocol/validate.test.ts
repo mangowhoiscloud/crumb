@@ -39,7 +39,7 @@ describe('package.json files field — schema bundling guard', () => {
     expect(files.some((p) => p === 'agents/coordinator.md')).toBe(true);
     expect(files.some((p) => p === 'agents/builder.md')).toBe(true);
     expect(files.some((p) => p === 'agents/verifier.md')).toBe(true);
-    expect(files.some((p) => p === '.crumb/presets/cross-3way.toml')).toBe(true);
+    expect(files.some((p) => p === '.crumb/presets/video-research.toml')).toBe(true);
     expect(files.some((p) => p === '.crumb/presets/mock.toml')).toBe(true);
     expect(files.some((p) => p === 'AGENTS.md')).toBe(true);
     expect(files.some((p) => p === 'CLAUDE.md')).toBe(true);

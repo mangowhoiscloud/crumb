@@ -193,7 +193,7 @@ interface CrossProviderEdge {
 
 /**
  * Edges that cross a provider boundary (last spawn's provider for `from`
- * differs from `to`). Surfaces the v0.5 cross-3way sell point — the
+ * differs from `to`). Surfaces the cross-vendor verifier value — the
  * places in the actor graph where work transferred providers.
  */
 function computeCrossProviderEdges(
@@ -526,9 +526,9 @@ export function ServiceMap(_props: IDockviewPanelProps) {
           </Section>
         )}
 
-        {/* Section 4 — Cross-provider edges. Surfaces v0.5 cross-3way
-            sell point: which handoffs cross provider boundaries (where
-            cache_carry_over breaks, where cost transfer happens). */}
+        {/* Section 4 — Cross-provider edges. Surfaces the cross-vendor
+            verifier value: which handoffs cross provider boundaries
+            (where cache_carry_over breaks, where cost transfer happens). */}
         {crossEdges.length > 0 && (
           <Section label={`Cross-provider edges · ${crossEdges.length}`}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>

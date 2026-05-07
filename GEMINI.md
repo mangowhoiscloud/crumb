@@ -27,18 +27,18 @@ The `.gemini/extensions/crumb/` extension provides:
 - `gemini-extension.json` — manifest with MCP server registration
 - `GEMINI.md` (extension-scoped) — Gemini's role within the active preset
 
-### Gemini's role in `cross-3way` (default preset)
+### Gemini's role (ambient default + opt-in cross-vendor verifier)
 
-| Actor | Binding |
-|---|---|
-| coordinator | ambient (entry host = gemini-cli when entered via `/crumb` here) |
-| planner-lead | ambient |
-| builder | `codex` + `gpt-5.5-codex` (cross-provider for cross-assemble; reducer adapter-swaps to claude-local on circuit OPEN — PR-Prune-2 collapsed the prior builder-fallback actor into this) |
-| **verifier** | **`gemini-cli` + `gemini-3-1-pro`** ← Gemini's natural seat |
+| Actor | Default (ambient) | Opt-in cross-vendor verifier |
+|---|---|---|
+| coordinator | entry host (gemini-cli when entered via `/crumb` here) | same |
+| planner-lead | entry host | same |
+| builder | entry host (Gemini 3.1 Pro for Gemini-entry sessions) | same |
+| **verifier** | entry host | **`gemini-cli` + `gemini-3-1-pro`** via `--bind verifier=gemini-cli:gemini-3.1-pro-preview` |
 
-**Why Gemini = verifier in the default preset**: Gemini 3.1 Pro's multimodal capability is well-suited for screenshot-based grading of the multi-file PWA under `artifacts/game/` (D1 spec_fit + D3 semantic). CourtEval's 4 sub-step (Grader → Critic → Defender → Re-grader, ACL 2025) runs inline within the verifier spawn; D2 / D6 are looked up from the prior `qa.result` (deterministic, dispatcher-emitted, no LLM).
+**Why Gemini = verifier when explicitly bound**: Gemini 3.1 Pro's multimodal capability is well-suited for screenshot-based grading of the multi-file PWA under `artifacts/game/` (D1 spec_fit + D3 semantic). CourtEval's 4 sub-step (Grader → Critic → Defender → Re-grader, ACL 2025) runs inline within the verifier spawn; D2 / D6 are looked up from the prior `qa.result` (deterministic, dispatcher-emitted, no LLM). Cross-provider verifier also mitigates self-bias (NeurIPS 2024 self-recognition cure) when builder ≠ Gemini.
 
-User can override per-actor binding via `.crumb/presets/<name>.toml`. `crumb doctor` reports which presets are reachable in the current environment.
+PR-DropCross3Way (2026-05-07) retired the `cross-3way` named preset that previously baked this binding into the default — forcing it on Claude Code users regressed builder quality (Codex's HTML/CSS prior < Opus 4.7). The cross-vendor verifier remains available as an explicit opt-in via the per-actor `--bind` flag. `crumb doctor` reports which adapters are reachable; `crumb model "verifier 모델을 gemini-3.1-pro-preview 로"` is the natural-language equivalent.
 
 ### Memory / context loading (Gemini CLI spec)
 

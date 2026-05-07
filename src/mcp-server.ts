@@ -80,7 +80,7 @@ export function buildServer(root: string = process.cwd()): McpServer {
     {
       title: 'Recommend a Crumb preset',
       description:
-        'Recommend a Crumb preset (cross-3way / video-research / mock) based on the user\'s natural-language hint. Use when the user asks "preset 추천해줘", "추천", "어떤 셋업", "which preset", "suggest a config", "Codex 같이 쓸까", or hints about installed tools / API keys / cross-provider intent. Crumb suggests only — the user picks; never forces a default.',
+        'Recommend a Crumb preset (ambient / video-research / mock) based on the user\'s natural-language hint. Use when the user asks "preset 추천해줘", "추천", "어떤 셋업", "which preset", "suggest a config", or hints about installed tools / API keys. Crumb suggests only — the user picks; never forces a default. ambient (no --preset) is the default recommendation when no keyword matches; entry host handles every actor.',
       inputSchema: {
         intent: z
           .string()
