@@ -278,7 +278,7 @@ export async function runDoctor(): Promise<DoctorReport> {
   // SDK adapter implementation.
   const recommended_presets = [
     {
-      preset: 'bagelcode-cross-3way',
+      preset: 'cross-3way',
       viable: claudeOk && codexOk && geminiOk,
       reason:
         claudeOk && codexOk && geminiOk
@@ -286,7 +286,7 @@ export async function runDoctor(): Promise<DoctorReport> {
           : '❌ 일부 host 미로그인 — builder/verifier spawn 실패 risk',
     },
     {
-      preset: 'bagelcode-video-research',
+      preset: 'video-research',
       viable: claudeOk && geminiOk,
       reason:
         claudeOk && geminiOk

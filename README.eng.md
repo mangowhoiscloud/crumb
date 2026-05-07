@@ -179,7 +179,7 @@ Use `alias crumb='npx --prefix /path/to/crumb crumb'` in your shell rc to drop t
 | Preset | Binding | Use case |
 |---|---|---|
 | **(no preset)** ambient | Every actor follows the entry host (e.g. claude-code + claude-opus) | Simplest path; whatever you have authenticated |
-| **`bagelcode-cross-3way`** | builder=Codex / verifier=Gemini / rest=ambient | 3-provider cross-assemble — Claude Code / Codex / Gemini CLI concurrently |
+| **`cross-3way`** | builder=Codex / verifier=Gemini / rest=ambient | 3-provider cross-assemble — Claude Code / Codex / Gemini CLI concurrently |
 | **`mock`** | All actors = mock adapter, deterministic | CI / no auth / 1-second smoke |
 | **`sdk-enterprise`** | API key direct (subscription bypass) | Production / ToS-safe / enterprise key holders |
 | **`solo`** | Single entry host, single model | Minimal-setup demo |
@@ -448,7 +448,7 @@ A 200-page vault will not survive full-vault scans — the primitives above are 
 - [protocol/schema.md](./protocol/schema.md) — 1-page transcript spec
 - [protocol/schemas/message.schema.json](./protocol/schemas/message.schema.json) — JSON Schema (draft 2020-12)
 - [.claude/skills/crumb/SKILL.md](./.claude/skills/crumb/SKILL.md) — Claude Code host harness entry
-- [.crumb/presets/](./.crumb/presets/) — `bagelcode-cross-3way` / `mock` / `sdk-enterprise` / `solo`
+- [.crumb/presets/](./.crumb/presets/) — `cross-3way` / `mock` / `sdk-enterprise` / `solo`
 - [wiki/](./wiki/) — Design rationale (subset of mango-wiki, 35 pages)
 - [CHANGELOG.md](./CHANGELOG.md) — release notes (Keep a Changelog 1.1.0)
 

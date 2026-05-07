@@ -125,7 +125,7 @@ export function mapEffort(effort: Effort): EffortMapping {
 /**
  * v0.3.1 default config — every actor uses the user's local entry host
  * (`claude-code` for Claude Code sessions). Cross-provider runs remain
- * available but are now opt-in via `crumb run --preset bagelcode-cross-3way`,
+ * available but are now opt-in via `crumb run --preset cross-3way`,
  * which overrides builder → codex + verifier → gemini-cli at session-start
  * time. The single-host default keeps a fresh checkout single-auth.
  *

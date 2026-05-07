@@ -1,7 +1,7 @@
 ---
 name: crumb-config
 description: >-
-  Recommend a Crumb preset (bagelcode-cross-3way / mock / sdk-enterprise / solo)
+  Recommend a Crumb preset (cross-3way / mock / sdk-enterprise / solo)
   based on the user's setup intent. Trigger on "preset 추천", "추천해줘", "어떤 셋업",
   "which preset", "suggest a config", "혼자 돌릴까", "Codex 같이 쓸까", or hints
   about installed tools / API keys / cross-provider intent. Output: recommended
