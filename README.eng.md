@@ -1,461 +1,131 @@
 # Crumb
 
 <p align="center">
-  <img src="docs/assets/crumb-logo.png" alt="Crumb logo — bagel-bread mascot with the wordmark CRUMB" width="520">
+  <img src="docs/assets/crumb-logo.png" alt="Crumb logo" width="520">
 </p>
 
-> A **multi-agent Studio-style harness** for casual game prototyping. Pitch a game in one line; AI coding agents (Claude Code / Codex / Gemini CLI) collaborate through Planner → Builder → deterministic QA → Verifier, while you observe the full pipeline — events, logs, artifacts — in the live Studio and intervene in natural language whenever you want. Every step is a replay-deterministic transcript.
+**Crumb** is a multi-agent studio harness for casual game prototyping. You provide a one-line pitch, and AI coding agents (Claude Code, Codex, Gemini CLI) collaborate across Planner, Researcher, Builder, deterministic QA, and Verifier stages. Every event writes to `transcript.jsonl`, so you can observe, steer, and replay runs in the live Studio.
 
 [![CI](https://github.com/mangowhoiscloud/crumb/actions/workflows/ci.yml/badge.svg)](https://github.com/mangowhoiscloud/crumb/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-Built for an AI Developer recruitment task at a casual-game studio (deadline 2026-05-03 23:59 KST). 한국어 문서 (default): [README.md](./README.md).
+한국어: [README.md](./README.md)
 
-## Why "Crumb"
+[![Crumb + Crumb Studio development walkthrough and live demo](https://img.youtube.com/vi/WbGNpE9TClI/maxresdefault.jpg)](https://youtu.be/WbGNpE9TClI)
 
-The name owes itself to a quiet development pattern that shapes most systems built on top of an LLM. Logs, event schemas, and tool descriptions guide the model's next Action — the model walks forward by following its own breadcrumbs, and the small traces it leaves behind eventually compose a path. That pattern is where the name begins.
-
-This way of building leads naturally to a second image. The *Hansel & Gretel* metaphor — two children who scattered breadcrumbs through the forest so they would not lose their way — overlaps almost exactly with the shape of this harness, where every line of the transcript becomes a stepping stone for the next actor. Thirty-five event kinds and eight actors leave their crumbs across `transcript.jsonl`, and each next spawn's sandwich is assembled on top of that trail.
-
-The hope is that the name itself carries a hint about how the agent system is constructed.
-
-## Development walkthrough + live demo
-
-Crumb + Crumb Studio's design evolution and a live session walkthrough.
-
-[![Crumb + Crumb Studio — development walkthrough + live demo](https://img.youtube.com/vi/WbGNpE9TClI/maxresdefault.jpg)](https://youtu.be/WbGNpE9TClI)
-
-▶️ **[Watch on YouTube](https://youtu.be/WbGNpE9TClI)**
+[Watch on YouTube](https://youtu.be/WbGNpE9TClI)
 
 ---
 
-## What you'll get in 5 minutes
+## Quickstart (zero auth, ~1 second)
 
-After running two commands you'll have:
+Crumb requires **Node 18+** on macOS, Linux, Windows, or WSL2. Run workspace binaries through `npx` without global symlinks.
 
-1. **A live Studio** at `http://127.0.0.1:7321/` (Crumb Studio) — fully interactive observation + intervention surface, in the lineage of Android Studio / n8n / Google AI Studio / Upstage Studio. Watch the full pipeline progress (Planner → Researcher → Builder → deterministic QA → Verifier), drill into per-actor real-time events on the swimlane, follow the live transcript and per-actor logs, preview the actual artifacts (`game.html` / `spec.md` / `DESIGN.md` / `tuning.json`) inside a sandboxed iframe, see the scorecard with anti-deception source attribution, and intervene mid-run via the slash bar (`/approve`, `/veto`, `/pause`, `/redo`, `@actor …`) — every action lands as a transcript event the agents pick up on their next spawn.
-2. **A first session** that you can spawn with one CLI line — even with zero auth (mock adapter, deterministic in ~1 second).
-3. **A real game** when you're ready: log into Claude Code (Max subscription **strongly recommended** — see below), pitch in natural language, and watch the agents collaborate.
-
-The same transcript powers replay (`crumb replay`), debugging (`crumb debug`), and OTel export (`crumb export`) — there is no hidden state.
-
----
-
-## Quickstart (zero auth)
-
-> Requires **Node 18+** (works on macOS / Linux / Windows / WSL2).
+> The `crumb` package on npm is an unrelated project. Clone this repository instead of running `npm i -g crumb`.
 
 ```bash
-git clone https://github.com/mangowhoiscloud/crumb.git
-cd crumb
+git clone https://github.com/mangowhoiscloud/crumb.git && cd crumb
 npm run setup
 ```
 
-`npm run setup` is a single idempotent command that:
-
-1. Installs npm dependencies (the `postinstall` hook pre-caches Playwright Chromium so the deterministic `qa_check` D6 portability gate works on first run).
-2. Builds both the root package and `@crumb/studio` workspace (TypeScript compile + Vite client bundle).
-3. Runs `crumb doctor` — a read-only environment probe that tells you which presets your machine can run (best-effort; partial auth is fine on first install).
-
-**Skip the Chromium download** (CI / air-gapped):
+`npm run setup` installs dependencies (including Playwright Chromium cache), builds the root and `@crumb/studio` packages, and runs `crumb doctor`. Set `CRUMB_SKIP_PLAYWRIGHT_INSTALL=1 npm run setup` to skip the Chromium download in CI or air-gapped environments.
 
 ```bash
-CRUMB_SKIP_PLAYWRIGHT_INSTALL=1 npm run setup
-```
-
-Then run a deterministic smoke session — **no auth required**, finishes in ~1 second:
-
-```bash
+# Deterministic mock smoke run (no auth, ~1s, 26-event transcript + PASS)
 npx crumb run --goal "60-second match-3 with combo bonus" --adapter mock --idle-timeout 5000
+
+# Replay the same session state deterministically
+npx crumb replay <session-id>
+
+# Launch live Studio at http://127.0.0.1:7321/
+npx crumb-studio
 ```
 
-You'll see a 26-event transcript and a `PASS` verdict. Replay yields identical state:
+### Run with live coding agents
+
+Sign in to the providers you want to use (`claude login`, `codex login`, or `gemini login`), then run from any project directory:
 
 ```bash
-npx crumb replay <session-id>      # the session-id is printed at the top of the run output
-```
-
-> **Why `npx`, not `npm link` or `npm i -g`?** Global symlinks tangle Node's resolution under monorepo workspaces and leak across user accounts. `npx <bin>` resolves the workspace bin directly with zero global state, so removing the clone is enough to uninstall every Crumb file.
-
-> **`crumb` on npm is a different package.** The npm package named `crumb` (v7.x) is unrelated to this repository. Crumb is **clone-only** until after the recruitment evaluation. Do not `npm i -g crumb` — it will not install this codebase.
-
----
-
-## Live Studio
-
-Crumb Studio is the interactive observation + intervention surface — same idea as **Android Studio** (drill-down into a running build), **n8n** (interactive workflow with mid-flight controls), **Google AI Studio** (live agent + artifact preview), **Upstage Studio** (per-actor lane + scorecard + transcript co-located). Single-binary Node HTTP + SSE server. Default port `7321`, bound to `127.0.0.1` only — no firewall prompt on macOS / Windows.
-
-```bash
-npx crumb-studio                   # http://127.0.0.1:7321/  (auto-opens browser)
-npx crumb-studio --no-open         # headless / SSH / CI    (just print the URL)
-npx crumb-studio --port 8080       # alternate port
-```
-
-What the browser surface gives you:
-
-| Surface | What it shows |
-|---|---|
-| **Sidebar** | Project-grouped session list. ＋ button starts a new `crumb run` (cascading goal + preset + per-actor binding form). HealthBadge + theme + density toggles in the header. |
-| **Scorecard strip** | D1–D6 composite headline + 6-axis radar + drilldown rows + sparkline trajectory + verdict pill. Every score row carries a `LLM` / `QA` / `AUTO` source-attribution chip per AGENTS.md anti-deception invariant. |
-| **Error budget strip** | respec / verify / token bars; tone shifts amber at 60%, red at 85% so you can intervene before the reducer cuts the run off. |
-| **Pipeline tab** (interactive) | React Flow + dagre canvas. 8 actor nodes with lane colors, drag-to-rearrange, layout persists per session and per project. Click a node → DetailRail flips to NodeInspector. **Sticky-Note annotations**, **Save default layout**, **Export / Import JSON** (M9 polish). |
-| **Waterfall + Service Map tabs** | Wall-clock per-actor lanes; handoff edge aggregation. |
-| **Logs / Output / Transcript tabs** | Per-actor spawn-log tail; sandboxed iframe game preview; grep-filtered transcript flat scroll. **Output Source toggle** (Session ↔ Version) so you can swap to any frozen release manifest's artifacts in one click. |
-| **Tool Trace tab** | Per-actor grouped `tool.call` events with cumulative ms — useful when an adapter is "thinking" and you want to know what it's actually doing. |
-| **Versions tab** | Released milestone browser. Click a row → Output panel pins to that frozen release; ↩ button returns to live. |
-| **Bottom panels** | Agent Narrative + Live Execution Feed (independently dockable, drag-out into popout windows). |
-| **Slash bar** | `/approve`, `/veto <reason>`, `/pause [@actor]`, `/goto <actor>`, `/swap <from>=<adapter>`, `/append <text>`, `@<actor> <body>`, plain text → `kind=user.intervene`. |
-| **Detail rail** | Quad-mode dispatch: Pipeline node inspector → DesignCheckPanel (when qa.result has design_check) → event detail → outlier mode (future). |
-
-Drag any tab out of the dock for a popout window (`window.open` + `BroadcastChannel`). Theme + density + minimap state all persist in `localStorage`.
-
-### Slash bar — user intervention grammar
-
-The bottom slash bar (and the headless `inbox.txt` watcher) share one grammar. Both surfaces append a single line; the in-session inbox watcher parses it via `src/inbox/parser.ts` and emits the corresponding `kind=user.*` (or `kind=note`) event into the transcript. The active session's coordinator process then routes off that event — the same flow whether you typed it in the browser, in the TUI, or `echo`'d into `inbox.txt` from a script.
-
-| Command | What it does | Transcript kind |
-|---|---|---|
-| `/approve` | Promote the latest verifier `PARTIAL` verdict to `PASS` so the session can finish. Useful when the verdict is gated on a soft criterion you've already verified manually. | `user.approve` |
-| `/veto <reason>` | Reject the latest verdict. Reducer drops the artifact and routes to a builder respawn (or planner-lead Phase B for Critical), with `reason` captured on the event. | `user.veto` |
-| `/pause [@<actor>] [reason]` | Pause global or per-actor. Bare `/pause` halts every spawn until `/resume`; `/pause @builder waiting` halts builder only and lets the rest continue. | `user.pause` (`data.actor` if scoped) |
-| `/resume [@<actor>]` | Inverse of `/pause`. Resumes either the global queue or the named actor. | `user.resume` |
-| `/goto <actor> [body]` | Force `next_speaker = <actor>` and emit a one-shot spawn — LangGraph's `Command(goto)` analogue. Use it to skip ahead (e.g. straight to verifier) or to re-spawn a stuck actor. | `user.intervene` (`data.goto`) |
-| `/swap <from>=<adapter>` | Live-swap an actor's adapter binding (Paperclip-style BYO). e.g. `/swap builder=mock` to deterministically reproduce a build. The override lives on `progress_ledger.adapter_override[<actor>]` until the session ends. | `user.intervene` (`data.swap`) |
-| `/append [@<actor>] <text>` | Inject a sandwich-append for the next spawn(s). `data.sandwich_append` is concatenated onto the system prompt — preferred way to nudge an actor without restarting. Codex `APPEND_SYSTEM.md` analogue. | `user.intervene` (`data.sandwich_append`) |
-| `/note <text>` | Record a free-form constraint or comment on the timeline. Doesn't change routing — purely an annotation that future actors see in the transcript history. | `note` (from `user`) |
-| `/redo [body]` | Re-emit the last actor's spawn with optional override body. Useful when an actor's last response was incomplete due to a transient adapter failure. | `user.intervene` |
-| `/reset-circuit <actor\|all>` | Clear a tripped circuit-breaker. Use when the dispatcher cut an actor off after consecutive failures and you want to retry. | `user.intervene` (`data.reset_circuit`) |
-| `@<actor> <body>` | Free-text mention — the body becomes a `user.intervene` tagged with `data.target_actor`, surfaced to that actor's next sandwich. e.g. `@builder use red palette` constrains the next builder spawn. | `user.intervene` (`data.target_actor`) |
-| `<plain text>` | Anything that doesn't start with `/` or `@`. Treated as a generic intervention — visible in the transcript, no routing change. | `user.intervene` |
-
-The same lines work via the headless surface:
-
-```bash
-echo "/pause @builder waiting" >> ~/.crumb/projects/<id>/sessions/<sid>/inbox.txt
-echo "@builder use red palette" >> ~/.crumb/projects/<id>/sessions/<sid>/inbox.txt
-echo "/note hold off until I review the spec" >> ~/.crumb/projects/<id>/sessions/<sid>/inbox.txt
-```
-
-Constraints:
-
-- The session must be **live** (`status: "running"`); a `done` / `errored` session has no inbox watcher running, so lines are appended to the file but never parsed. The Studio slash bar greys itself out when the active session is terminal.
-- The reducer is the single source of truth — the slash bar **never** writes the transcript directly. Read-only invariant from AGENTS.md is preserved on every surface.
-- Lines are processed strictly in order; `/pause` followed by `/resume` 1 ms later is fine.
-
----
-
-## Run with real agents
-
-Crumb is built around the recruiter mail's "Claude Code, Codex, Gemini CLI 등 동시 사용" requirement. Authenticate the providers you have — **any subset is fine**, and Crumb never forces a default. `crumb doctor` shows you exactly which presets your environment can actually run.
-
-> **Recommended: Claude Code with a Max plan.** The default ambient binding pairs Crumb with whichever host CLI you launched from; if that's Claude Code, every actor goes through Anthropic's Claude. The free `claude` plan rate-limits hard during multi-step planning + verification flows, so Max (or higher) is what we use for evaluator-grade runs. If you only have the free tier, prefer `--adapter mock` for the smoke run and `solo` preset (single-host single-model) for full sessions.
-
-```bash
-# Authenticate the providers you have:
-claude login            # Anthropic Claude Max  — recommended baseline (Opus 4.7 across all actors)
-codex login             # OpenAI Codex Plus     — optional (enables `--bind builder=codex`)
-gemini login            # Google Gemini Advanced — optional (enables `--bind verifier=gemini-cli`)
-
-# Then either pitch in natural language from inside Claude Code:
-$ claude
-> /crumb 60초 매치-3 콤보 보너스 게임 만들어줘
-
-# …or run headless from any directory (pin to a stable project ULID first):
 mkdir -p ~/projects/match3 && cd ~/projects/match3
 npx --prefix /path/to/crumb crumb init --pin --label "match3"
-npx --prefix /path/to/crumb crumb run --goal "60-second match-3 with combo bonus" --preset solo
+npx --prefix /path/to/crumb crumb run --goal "60-second match-3 with combo bonus"
 
-# Promote the result to a frozen release + export to a checkable folder:
+# Freeze a release milestone and copy artifacts out
 npx --prefix /path/to/crumb crumb release <session-ulid> --as v1 --label "demo"
 npx --prefix /path/to/crumb crumb copy-artifacts v1 --to ./demo
 ```
 
-Use `alias crumb='npx --prefix /path/to/crumb crumb'` in your shell rc to drop the `--prefix` once you've used Crumb a few times.
-
-### Preset options (you choose; Crumb never forces)
-
-`provider × harness × model` per actor — picked by **you**. Run `crumb doctor` to see which are reachable in your environment.
-
-| Preset | Binding | Use case |
-|---|---|---|
-| **(no preset)** ambient ★ | Every actor follows the entry host (Claude Code → Opus 4.7) | **Recommended default**. Single auth, strongest model your env offers covers every actor. |
-| **`video-research`** | researcher=gemini-sdk (Gemini 3.1 Pro video Part) / rest=ambient | Gameplay video is the dominant input; needs GEMINI_API_KEY. |
-| **`mock`** | All actors = mock adapter, deterministic | CI / no auth / 1-second smoke |
-
-Cross-vendor verifier (self-bias mitigation) is no longer a named preset — use per-actor binding:
-```bash
-crumb run --goal "..." --bind verifier=gemini-cli:gemini-3.1-pro-preview
-```
-Preset files live at `.crumb/presets/*.toml`. PR-DropCross3Way (2026-05-07) retired the `cross-3way` named preset because baking `builder=codex / verifier=gemini-cli` into the default forced quality regression on Claude Code users. PR-DropSoloSdk (2026-05-05) retired `solo` and `sdk-enterprise` similarly.
+Inside Claude Code, invoke `/crumb <goal>` via `.claude/skills/crumb/SKILL.md`.
 
 ---
 
-## Inspect a session
-
-```bash
-npx crumb ls                                      # every session under ~/.crumb/projects/*/sessions/
-npx crumb status <session-id>                     # progress + last 10 events + D1-D6 scorecard
-npx crumb suggest <session-id>                    # recommend the next user action (approve / veto / pause / wait)
-npx crumb explain <kind>                          # transcript-kind schema lookup
-npx crumb replay <session-id>                     # re-derive state deterministically
-npx crumb debug <session-id>                      # F1-F7 routing fault diagnosis
-npx crumb export <session-id> --format otel       # OTel GenAI / Anthropic / chrome-trace
-npx crumb tui <session-id>                        # blessed-based live observer (terminal)
-
-# raw transcript — JSONL with 35 kinds:
-jq -r '"\(.kind)\t\(.from)\t\(.body // "")"' \
-   ~/.crumb/projects/<project-id>/sessions/<session-id>/transcript.jsonl
-```
-
----
-
-## CLI cheat sheet
-
-Every command is invoked via `npx crumb …` from the cloned repo (or `npx --prefix /path/to/crumb crumb …` from any other directory). `npx crumb --help` prints the same table.
-
-| Command | What it does |
-|---|---|
-| `crumb run --goal "<pitch>" [--preset <name>] [--adapter <id>]` | Start a session |
-| `crumb event` | Subprocess agents pipe a JSON event in via stdin (transcript append) |
-| `crumb event tail [--all] [--kinds ...]` | Stream transcript events; private events filtered by default |
-| `crumb replay <session>` | Re-derive state from `transcript.jsonl` (proves determinism) |
-| `crumb resume <session>` | Re-derive state + surface mid-flight resume command |
-| `crumb status <session>` | Progress + last 10 events + D1-D6 scorecard |
-| `crumb explain <kind>` | Transcript-kind schema lookup |
-| `crumb suggest <session>` | Recommend the next user action |
-| `crumb tui <session>` | Blessed-based live observer (terminal) |
-| `crumb model [--show \| --apply "NL"]` | Per-actor model + effort + provider activation |
-| `crumb doctor` | Full environment check (3 host OAuth + adapter health + preset gating) |
-| `crumb config <NL>` | Preset recommendation from natural-language description |
-| `crumb debug <session>` | F1-F7 routing fault diagnosis from a transcript |
-| `crumb export <session>` | OTel GenAI / Anthropic / chrome-trace export |
-| `crumb init [--pin]` | Verify host entries / pin cwd to a stable project ULID |
-| `crumb ls` | List the current project's sessions |
-| `crumb release <session> [--as vN]` | Snapshot artifacts into versions/ + emit `kind=version.released` |
-| `crumb versions` | List released milestones with parent chain |
-| `crumb copy-artifacts <session\|vN> --to <dest>` | Copy frozen artifacts (evaluator submission) |
-| `crumb migrate [--dry-run]` | Move legacy `<cwd>/sessions/` into `~/.crumb/projects/<id>/sessions/` |
-| `crumb-studio [--port 7321] [--bind 127.0.0.1] [--no-open]` | Live observability studio (HTTP + SSE) |
-
-### Lifecycle scripts (npm)
-
-| Command | What it does |
-|---|---|
-| `npm run setup` | install + build + doctor (idempotent — also the update path) |
-| `npm run update` | `git pull --ff-only` then re-run setup; refuses a dirty tree |
-| `npm run uninstall [-- --purge-data] [-- --purge-browsers]` | Remove build artifacts; opt-in flags remove `~/.crumb` and Playwright cache |
-| `npm run reset` | Remove `dist/` + `node_modules/`; preserves `~/.crumb` + chromium cache |
-
-### Cross-platform env knobs
-
-| Variable | Effect |
-|---|---|
-| `CRUMB_HOME` | Override `~/.crumb` (sandbox / CI / multi-user setups) |
-| `CRUMB_HOMES` | Path-list of multiple homes (the studio merges sessions across all) |
-| `CRUMB_POLL=1` | Force chokidar polling (WSL2 / Docker / NFS / SMB) |
-| `CRUMB_NO_OPEN=1` | Don't auto-launch a browser (equivalent to `--no-open`) |
-| `CRUMB_SKIP_PLAYWRIGHT_INSTALL=1` | Skip the Chromium download in `npm run setup` |
-
----
-
-## Architecture (v0.4, one screen)
+## Architecture (v0.4)
 
 <p align="center">
-  <img src="docs/assets/architecture-pipeline.png" alt="Crumb v0.4 architecture — user → coordinator → planner-lead → researcher → builder → verifier → validator → done. qa_check (rule-based) provides the deterministic ground truth, system absorbs done(budget/error) exits, and validator audit feeds two rollback edges: Critical (verifier → planner-lead) and audit (validator → planner-lead)" width="100%">
+  <img src="docs/assets/architecture-pipeline.png" alt="Crumb v0.4 pipeline architecture" width="100%">
 </p>
 
-**How to read the graph**: `user` sends a `goal` to `coordinator` → `planner-lead` emits `spec` → handoff to `researcher` for `evidence` → `planner-lead` resumes for `synth` → `builder` produces `build` → deterministic `qa_check (rule-based)` → `verifier` runs the LLM `verify` (CourtEval 4 sub-step) → `validator` performs `audit` → `done`. Two rollback edges: **Critical** (verifier → planner-lead respec) and **audit** (validator → planner-lead respec). The `system` node consolidates the deterministic `qa.result (rule)` and `done (budget/error)` exits.
+- **Pipeline flow**: `user` -> `coordinator` -> `planner-lead` (`spec`) -> `researcher` (`evidence`) -> `planner-lead` (`synth`) -> `builder` (`build`) -> deterministic `qa_check` -> `verifier` (CourtEval 4-step) -> `validator` (`audit`) -> `done`.
+- **Rollback paths**: A Critical verifier finding or validator audit failure routes back to `planner-lead` for re-specification.
+- **Single source of truth**: All messages, tool calls, artifacts, user interventions, QA checks, and scores append to `transcript.jsonl` (`35 kind x 11 field x 13 step x 8 actor`). Only the reducer updates state.
+- **3-layer scoring (D1-D6)**: Separates `reducer-auto` (D4 and automatic parts of D3/D5), `qa-check-effect` (D2/D6 via HTML lint and Playwright headless smoke), and `verifier-llm` (D1 and LLM parts of D3/D5) with explicit source chips.
+- **Isolation and bias guards**: The verifier reads an isolated `judge-input.jsonl` bundle. When `cross_provider=false`, D1 receives a `-0.5` self-bias discount.
 
-- **5 actors** (planner-lead / researcher / builder / verifier / coordinator) + **2 specialists** (planner inline: concept-designer / visual-designer) + **1 contract** (`agents/specialists/game-design.md`, read by 4 actors inline) + **5 procedural skills** (sandwich-loaded)
-- **Multi-host 4 entry**: Claude Code skill / Codex CLI / Gemini CLI / headless `crumb run`
-- **Schema**: 35 kinds × 11 fields × 13 specialist steps × 8 actors × OTel GenAI alias
-- **3-layer scoring (D1–D6 source-of-truth matrix)**: reducer-auto (D4 + auto components of D3/D5) + qa-check-effect (D2/D6, deterministic ground truth) + verifier-llm (D1 + LLM components of D3/D5). D3/D5 split into LLM + auto components combined deterministically by `combineDimScore()`.
-- **v0.4 reinforcements**: AC predicates promoted to first-class / judge-input.jsonl bundle (hard input isolation; closes the ~50% gap of prompt-only enforcement) / numerical self-bias discount (D1 −0.5 when `cross_provider=false`)
-- **PR-Prune-2 (removed)**: the previous diagram's `builder-fallback` actor is gone; circuit-OPEN now performs an **adapter swap** on the same builder actor (zero spawns ever in production sessions, pruned)
-- **Cost**: $0/session via subscriptions (Claude Max + Codex Plus + Gemini Advanced) — or `--adapter mock` for free
-- **Configurability**: `(harness × provider × model)` 3-tuple per actor; user picks via preset; ambient fallback follows entry host
+### Presets and per-actor bindings
 
-For the canonical spec, see [`wiki/concepts/bagelcode-system-architecture-v0.1.md`](./wiki/concepts/bagelcode-system-architecture-v0.1.md).
+Users control every `(harness x provider x model)` binding. Run `npx crumb doctor` to check available adapters on your machine.
 
----
-
-## Output (what a session produces)
-
-### On-disk hierarchy
-
-```
-~/.crumb/                                 # CRUMB_HOME (override via env; multi-home via CRUMB_HOMES)
-└── projects/
-    └── <project-id>/                     # Project — owns BOTH live sessions AND frozen releases
-        ├── sessions/
-        │   └── <session-ulid>/           # WIP attempt (mutable lifecycle)
-        │       ├── transcript.jsonl              # Replay-deterministic event log (35 × 11)
-        │       ├── meta.json                     # Lifecycle status (running/paused/done/error)
-        │       ├── inbox.txt                     # Slash-command + free-text user input (single-writer)
-        │       ├── ledgers/
-        │       │   ├── task.json                 # Cumulative facts (transcript-derivable)
-        │       │   └── progress.json             # Per-turn state (transcript-derivable)
-        │       ├── agent-workspace/              # Per-actor sandbox + assembled sandwich
-        │       │   └── <actor>/
-        │       │       └── sandwich.assembled.md # System prompt that the host CLI received via
-        │       │                                 # --append-system-prompt (envelope XML + actor
-        │       │                                 # sandwich + procedural skills + sandwich_append).
-        │       │                                 # See AGENTS.md §"Subprocess injection over
-        │       │                                 # CLAUDE.md auto-load" for why this exists.
-        │       ├── artifacts/
-        │       │   ├── game/                     # Phaser 3.80 multi-file PWA — open game/index.html
-        │       │   │   ├── index.html            #   entry (viewport, manifest, sw.js register)
-        │       │   │   ├── manifest.webmanifest
-        │       │   │   ├── sw.js                 #   cache-first service worker (offline)
-        │       │   │   ├── icon-192.svg / icon-512.svg
-        │       │   │   └── src/main.js + src/{config,scenes,entities,systems}/
-        │       │   ├── spec.md                   # Acceptance criteria + rule book
-        │       │   ├── DESIGN.md                 # Color / mechanics / motion spec
-        │       │   └── tuning.json               # Balance numbers
-        │       ├── exports/
-        │       │   ├── otel.jsonl                # OpenTelemetry GenAI Semantic Conventions
-        │       │   ├── anthropic-trace.json
-        │       │   └── chrome-trace.json         # chrome://tracing visualization
-        │       └── index.html                    # Auto-generated post-session HTML summary
-        └── versions/
-            └── <vN>[-<label>]/                   # Released milestone (immutable)
-                ├── manifest.toml                 # Scorecard + parent_version + artifacts_sha256
-                └── artifacts/                    # Frozen copy of the source session's artifacts/
-```
-
-### How `<project-id>` is derived (this is a frequent question)
-
-```
-1.  If <cwd>/.crumb/project.toml exists  → use its `id` field (a ULID).
-2.  Otherwise (ambient)                  → sha256(path.resolve(cwd))[:16]
-```
-
-**Two modes — choose deliberately:**
-
-| Mode | When to use | Cross-machine consistency |
+| Preset / Flag | Binding | Use case |
 |---|---|---|
-| **Ambient** (default) | Throwaway / single-machine work | ❌ Different machine or different absolute cwd → different `<project-id>`. The 16-hex prefix is purely a local cache key. |
-| **Pinned** (`crumb init --pin`) | Evaluator submission, shared evaluator demo, anything you want to reproduce | ✅ Writes a stable ULID into `<cwd>/.crumb/project.toml`. **Commit that file to git** → every clone of the repo on every machine resolves to the same `<project-id>`, so sessions land in the same `~/.crumb/projects/<id>/sessions/` bucket regardless of where the clone lives on disk. |
-
-```bash
-# In the directory you'll iterate from:
-mkdir -p ~/projects/match3 && cd ~/projects/match3
-crumb init --pin --label "match3"        # writes .crumb/project.toml
-git add .crumb/project.toml && git commit -m "chore: pin project id"
-```
-
-After that, every `crumb run` from any clone of the same repo writes to the same project bucket. `<session-ulid>` always remains per-run (ULIDs are time-sorted; new run = new ulid).
-
-### Session → Version flow
-
-`crumb release <session-ulid> --as v1 [--label "demo"]` snapshots the source session's `artifacts/` tree into `~/.crumb/projects/<project-id>/versions/v1[-demo]/`, writes `manifest.toml` (scorecard from the most recent `judge.score` event + per-file sha256), and appends `kind=version.released` to the source session's `transcript.jsonl`. Versions stay frozen even if you delete the source session.
-
-`crumb copy-artifacts <session|vN> --to <dest>` is the submission line: copies the chosen artifacts/ tree out of `~/.crumb/...` into a plain folder you can zip up.
+| Default (ambient) | All actors inherit the entry host default model | Recommended default for single-provider setups |
+| `--preset video-research` | `researcher=gemini-sdk`, remaining actors ambient | Sessions that analyze gameplay video input |
+| `--preset mock` | All actors use the mock adapter | CI, zero-auth smoke checks, deterministic replay |
+| `--bind verifier=gemini-cli:gemini-3.1-pro-preview` | Bind only the verifier to a second provider | Cross-vendor grading to reduce self-bias |
 
 ---
 
-## Troubleshooting
+## Live Studio and User Intervention
 
-| Symptom | Fix |
+`npx crumb-studio` starts a local Node HTTP + SSE server bound to `127.0.0.1:7321`. Use `--no-open` for headless or SSH runs, `--port 8080` to change ports, and `--bind 0.0.0.0` to expose on LAN.
+
+- **Views**: Project sidebar, D1-D6 scorecard strip, interactive 9-actor Pipeline DAG, per-actor live `spawn-*.log` tail, sandboxed iframe game preview (`Output`), `Live execution feed`, and event detail rail.
+- **Intervention grammar** (shared by the Studio slash bar and headless `inbox.txt`):
+  - `/approve`, `/veto <reason>`: Accept a `PARTIAL` verdict or reject and trigger a rebuild.
+  - `/pause [@<actor>]`, `/resume [@<actor>]`: Pause or resume globally or for one actor.
+  - `/goto <actor>`, `/redo`, `/swap <actor>=<adapter>`, `/append [@<actor>] <text>`, `/reset-circuit <actor|all>`.
+  - `/note <text>`, `@<actor> <body>`, or plain text: Appends to `transcript.jsonl` for subsequent actor spawns.
+- **Environment variables**: `CRUMB_HOME` (override `~/.crumb`), `CRUMB_POLL=1` (force polling on WSL2/Docker/NFS), `CRUMB_NO_OPEN=1`.
+
+---
+
+## Key CLI and Lifecycle Scripts
+
+| Command | Action |
 |---|---|
-| `Studio bundle not built` page on `http://127.0.0.1:7321/` | Run `npm run build --workspace=@crumb/studio` and reload, or just re-run `npm run setup`. |
-| `port 7321 already in use` | `lsof -ti:7321 \| xargs -r kill -9` (one-shot), or pass `--port 8080`. |
-| `claude doctor` shows broken auth even after `claude login` | Open Claude Code's settings, confirm the active org has Max access; the free plan rate-limits multi-step flows. |
-| Playwright Chromium download fails | Re-run with `CRUMB_SKIP_PLAYWRIGHT_INSTALL=1 npm run setup`. The qa-check D6 portability gate then stays signal-only; D2 lint + size still runs. |
-| `CRUMB_POLL=1` is needed under WSL2 / Docker / NFS / SMB | chokidar's native watcher misses some virtualized filesystems; polling fixes it. |
-| Sessions vanish from the sidebar after restart | Studio dismisses are volatile — the transcript on disk is untouched; restart picks up everything under `~/.crumb/projects/*/sessions/`. |
+| `npx crumb run --goal "<pitch>" [--preset ...] [--adapter ...]` | Start a new session |
+| `npx crumb ls` / `status <ulid>` / `replay <ulid>` / `resume <ulid>` | List sessions, inspect scores, replay deterministically, resume |
+| `npx crumb doctor` / `debug <ulid>` / `explain <kind>` | Probe environment, diagnose F1-F7 routing faults, look up schema |
+| `npx crumb export <ulid> [--format ...]` | Export OTel GenAI, Anthropic, or `chrome://tracing` traces |
+| `npx crumb release <ulid> --as vN` / `copy-artifacts vN --to <dir>` | Freeze artifacts into an immutable milestone and copy out |
+| `npm run update` / `reset` / `uninstall` | Fast-forward update, clean `dist/`+`node_modules/`, uninstall (`-- --purge-data`, `-- --purge-browsers`) |
 
 ---
 
-## Frontier references
+## Status and Limits
 
-Every architectural choice maps to a specific frontier source. The matrix below is a one-way ticket from a Crumb design point to the paper / OSS / case study that justifies it. The full citation chain lives in the wiki — links in the right column resolve to the canonical synthesis or reference page.
-
-| Crumb design point | Frontier source | Wiki page |
-|---|---|---|
-| Multi-host × `(harness × provider × model)` 3-tuple | Claude Code / Codex / Gemini / OpenCode CLI convergence on 7 common primitives (2026-04) | [references/bagelcode-frontier-cli-convergence-2026.md](./wiki/references/bagelcode-frontier-cli-convergence-2026.md) |
-| Actor split (builder ⫶ verifier) | 20-source × 4-dim isolation matrix; actor-level boundary needed for true cross-assemble | [concepts/bagelcode-verifier-isolation-matrix.md](./wiki/concepts/bagelcode-verifier-isolation-matrix.md) |
-| 3-layer scoring (verifier-llm / qa-check-effect / reducer-auto) | CourtEval ACL 2025 + G-Eval + position-bias IJCNLP 2025 + self-bias NeurIPS 2024 + multi-judge consensus 97–98% F1 | [references/bagelcode-llm-judge-frontier-2026.md](./wiki/references/bagelcode-llm-judge-frontier-2026.md) |
-| Deterministic `qa_check` *before* the verifier (no pre-verifier LLM scoring) | DeepSeek-R1 (PRM saturation → rule-based reward), Cognition retreat from multi-agent debate, Eisenstein 2024 Goodhart-on-LLM-judge | [synthesis/bagelcode-pre-verifier-no-scoring-frontier-2026-05-03.md](./wiki/synthesis/bagelcode-pre-verifier-no-scoring-frontier-2026-05-03.md) |
-| Hub-Ledger-Spoke topology (single coordinator + spoke actors) | Lanham 2026-04: centralized 4.4× error containment vs independent 17.2× amplification | [concepts/bagelcode-orchestration-topology.md](./wiki/concepts/bagelcode-orchestration-topology.md) |
-| 3-surface user intervention (TUI slash bar / `inbox.txt` / JSON event) | LangGraph `Command(goto/update={...})` + AutoGen UserProxy + Codex `APPEND_SYSTEM.md` (12-system survey) | [synthesis/bagelcode-user-intervention-frontier-2026-05-02.md](./wiki/synthesis/bagelcode-user-intervention-frontier-2026-05-02.md) |
-| Subprocess injection over CLAUDE.md auto-load | Karpathy LLM.txt + AGENTS.md (Linux Foundation Agentic AI Foundation standard) | [synthesis/bagelcode-identity-files-decomposition-2026-05-02.md](./wiki/synthesis/bagelcode-identity-files-decomposition-2026-05-02.md) |
-| OTel GenAI semantic conventions | Datadog APM / Vertex / Anthropic Console / Phoenix / Langfuse export readiness | [references/bagelcode-observability-frontier-2026.md](./wiki/references/bagelcode-observability-frontier-2026.md) |
-| Verifier hard input isolation (judge-input.jsonl bundle) | Anthropic 2026 Hybrid Normalization — prompt-only mitigation ≈ 50%, file-level enforcement closes the gap | [synthesis/bagelcode-verifier-context-isolation-2026-05-03.md](./wiki/synthesis/bagelcode-verifier-context-isolation-2026-05-03.md) |
-| pass@N rejected | DeepSeek-R1 + outcome-level deterministic AC8 already serves as the multi-sample gate | [synthesis/bagelcode-no-pass-n-decision-2026-05-03.md](./wiki/synthesis/bagelcode-no-pass-n-decision-2026-05-03.md) |
-| User-controlled preset (no forced default) | Anthropic 2026-03 "wrong tradeoff": `provider × harness × model` belongs to the user | [synthesis/bagelcode-paperclip-vs-alternatives.md](./wiki/synthesis/bagelcode-paperclip-vs-alternatives.md) |
-| CourtEval inline 4-step (Grader → Critic → Defender → Re-grader) | ACL 2025 paper, judge-bias mitigation | [references/bagelcode-llm-judge-frontier-2026.md](./wiki/references/bagelcode-llm-judge-frontier-2026.md) |
-| Multi-agent communication protocol (transcript-as-SOT) | TradingAgents (arXiv 2412.20138) | [references/bagelcode-tradingagents-paper.md](./wiki/references/bagelcode-tradingagents-paper.md) |
-
-For the full README-statement-by-statement citation, see [synthesis/bagelcode-frontier-rationale-5-claims.md](./wiki/synthesis/bagelcode-frontier-rationale-5-claims.md).
-
-## Timeline of decisions
-
-The architecture moved fast — three days, three phases. The matrix below is the chronological lock list, with each row pointing to the synthesis page that captures the decision and the alternatives considered.
-
-| Phase | Date | Lock | Wiki page |
-|---|---|---|---|
-| **1 — Direction** | 2026-05-01 | Custom transcript JSONL + reducer over Paperclip / LangGraph / CrewAI / Mastra (5-way comparison) | [synthesis/bagelcode-paperclip-vs-alternatives.md](./wiki/synthesis/bagelcode-paperclip-vs-alternatives.md) |
-| 1 | 2026-05-01 | PDCA rejected → Hierarchical Hybrid (Hub-Ledger-Spoke) | [concepts/bagelcode-orchestration-topology.md](./wiki/concepts/bagelcode-orchestration-topology.md) |
-| 1 | 2026-05-01 | Naming: bagel crumb + breadcrumb pattern + transcript trail (triple metaphor) | [synthesis/bagelcode-naming-crumb.md](./wiki/synthesis/bagelcode-naming-crumb.md) |
-| 1 | 2026-05-01 | F1–F5 fault categories defined; 3-tier caching strategy locked | [concepts/bagelcode-fault-tolerance-design.md](./wiki/concepts/bagelcode-fault-tolerance-design.md) · [concepts/bagelcode-caching-strategy.md](./wiki/concepts/bagelcode-caching-strategy.md) |
-| **2 — Architecture lock** | 2026-05-02 | Hybrid host harness — Claude Code skill (default) + headless `crumb run` | [synthesis/bagelcode-host-harness-decision.md](./wiki/synthesis/bagelcode-host-harness-decision.md) |
-| 2 | 2026-05-02 | 5 actors locked; Engineering Lead → builder + verifier actor split | [synthesis/bagelcode-agents-fixed.md](./wiki/synthesis/bagelcode-agents-fixed.md) |
-| 2 | 2026-05-02 | Identity files — AGENTS.md + CLAUDE.md + GEMINI.md decomposition (universal + host-specific) | [synthesis/bagelcode-identity-files-decomposition-2026-05-02.md](./wiki/synthesis/bagelcode-identity-files-decomposition-2026-05-02.md) |
-| 2 | 2026-05-02 | 3-surface NL intervention (TUI / inbox / JSON event) — frontier 12-system survey synthesis | [synthesis/bagelcode-user-intervention-frontier-2026-05-02.md](./wiki/synthesis/bagelcode-user-intervention-frontier-2026-05-02.md) |
-| 2 | 2026-05-02 | Verifier isolation matrix (13 sources × 2 dims) → actor-level cross-provider opt-in | [concepts/bagelcode-verifier-isolation-matrix.md](./wiki/concepts/bagelcode-verifier-isolation-matrix.md) |
-| 2 | 2026-05-02 | System architecture v0.1 — multi-host × 3-tuple + 3-layer scoring | [concepts/bagelcode-system-architecture-v0.1.md](./wiki/concepts/bagelcode-system-architecture-v0.1.md) |
-| **3 — Frontier alignment + pruning** | 2026-05-03 | Pre-verifier LLM scoring rejected — `qa_check` is the ratchet | [synthesis/bagelcode-pre-verifier-no-scoring-frontier-2026-05-03.md](./wiki/synthesis/bagelcode-pre-verifier-no-scoring-frontier-2026-05-03.md) |
-| 3 | 2026-05-03 | pass@N rejected — deterministic ground truth × 4 layer + single-shot CourtEval + Reflexion respawn | [synthesis/bagelcode-no-pass-n-decision-2026-05-03.md](./wiki/synthesis/bagelcode-no-pass-n-decision-2026-05-03.md) |
-| 3 | 2026-05-03 | Verifier hard isolation — judge-input.jsonl bundle, not prompt-only | [synthesis/bagelcode-verifier-context-isolation-2026-05-03.md](./wiki/synthesis/bagelcode-verifier-context-isolation-2026-05-03.md) |
-| 3 | 2026-05-03 | Same-provider numerical self-bias discount (D1 −0.5 when `cross_provider=false`) | [synthesis/bagelcode-same-provider-discount-2026-05-03.md](./wiki/synthesis/bagelcode-same-provider-discount-2026-05-03.md) |
-| 3 | 2026-05-03 | 4×4 genre × persistence profile matrix; default `casual-portrait` × `local-only` | [synthesis/bagelcode-genre-profile-decision-2026-05-03.md](./wiki/synthesis/bagelcode-genre-profile-decision-2026-05-03.md) |
-| 3 | 2026-05-03 | Pipeline pruning — 9 schema kinds removed; reducer routing simplified | [synthesis/bagelcode-pipeline-pruning-handoff-2026-05-03.md](./wiki/synthesis/bagelcode-pipeline-pruning-handoff-2026-05-03.md) |
-| 3 | 2026-05-03 | Studio big-bang — vanilla JS → React + dockview migration | [synthesis/bagelcode-studio-big-bang-update-2026-05-03.md](./wiki/synthesis/bagelcode-studio-big-bang-update-2026-05-03.md) |
-| 3 | 2026-05-03 | Studio Datadog-grade redesign — new-session form + pipeline visualization spec | [synthesis/bagelcode-studio-datadog-grade-redesign-2026-05-03.md](./wiki/synthesis/bagelcode-studio-datadog-grade-redesign-2026-05-03.md) |
-| 3 | 2026-05-03 | System architecture v0.4 — AC predicates + judge-input isolation + self-bias discount integrated | [concepts/bagelcode-system-architecture-v0.4.md](./wiki/concepts/bagelcode-system-architecture-v0.4.md) |
-
-## How to read the wiki
-
-The `wiki/` directory is a Karpathy-style compiled knowledge base — distilled once, kept current. Each page carries YAML frontmatter and Obsidian-compatible `[[wikilinks]]`. Three categories matter for first-time readers:
-
-| Category | Purpose | When to read |
-|---|---|---|
-| `concepts/` | System architecture, schema specs, mental models | You want the canonical "this is how Crumb is built" answer |
-| `synthesis/` | Cross-cutting decision pages — alternatives compared, lock recorded, rationale cited | You want to know *why* a particular choice was made (and what was rejected) |
-| `references/` | Single-source summaries (a paper, an OSS project, a CLI doc, a case study) | You want the original frontier source behind a Crumb design point |
-| `findings/` | Empirical investigations (benchmarks, real-session evidence) | You want concrete numbers / measured behavior |
-| `diagrams/` | Mermaid + .mmd source for architecture diagrams | You want to render or remix a diagram |
-
-**Read primitives — escalate from cheapest to most expensive:**
-
-1. `wiki/index.md` (when present) for one-line summaries by category
-2. The `summary:` field in a page's frontmatter for a 1–2 sentence preview
-3. `grep -A 10 -B 2 "<term>" wiki/**/*.md` for a specific claim with surrounding context
-4. Full-page `Read` only when the previous primitives can't answer the question
-
-A 200-page vault will not survive full-vault scans — the primitives above are how the wiki scales. The same advice lives in [.skills/llm-wiki/SKILL.md](./.skills/llm-wiki/SKILL.md) (gitignored — the maintainer's runtime).
-
-**Two highest-value entry points:**
-
-1. [concepts/bagelcode-system-architecture-v0.1.md](./wiki/concepts/bagelcode-system-architecture-v0.1.md) — the canonical v0.1 spec
-2. [synthesis/bagelcode-frontier-rationale-5-claims.md](./wiki/synthesis/bagelcode-frontier-rationale-5-claims.md) — every README claim cited back to a frontier source
+- **Verified**: Schema v0.1 (`35 kind x 11 field`), pure reducer with circuit breaker and rollback (`vitest`), `claude-local`/`codex-local`/`gemini-local`/`mock` adapters, deterministic `qa_check` (htmlhint + Playwright), preset loader, CLI, live Studio, Claude Code skill, trace exports, and Node 18/20/22 CI.
+- **In progress**: Full 3-host live env-propagation E2E, `flock`-backed live `crumb resume`, `localhost:8765` MCP fan-in, and `--strict-cross-provider` enforced cross-assembly.
 
 ---
 
 ## Documentation
 
-- [AGENTS.md](./AGENTS.md) — universal contributor + AI-agent identity (Linux Foundation Agentic AI Foundation standard)
-- [agents/_event-protocol.md](./agents/_event-protocol.md) — sandwich agents emit transcript events via `crumb event`
-- [protocol/schema.md](./protocol/schema.md) — 1-page transcript spec
-- [protocol/schemas/message.schema.json](./protocol/schemas/message.schema.json) — JSON Schema (draft 2020-12)
-- [.claude/skills/crumb/SKILL.md](./.claude/skills/crumb/SKILL.md) — Claude Code host harness entry
-- [.crumb/presets/](./.crumb/presets/) — `video-research` / `mock` (ambient default = no preset)
-- [wiki/](./wiki/) — Design rationale (subset of mango-wiki, 35 pages)
-- [CHANGELOG.md](./CHANGELOG.md) — release notes (Keep a Changelog 1.1.0)
-
----
+- [AGENTS.md](./AGENTS.md): Repository rules and read-only invariants
+- [protocol/schema.md](./protocol/schema.md) · [message.schema.json](./protocol/schemas/message.schema.json): Transcript schema specification
+- [agents/_event-protocol.md](./agents/_event-protocol.md): Subprocess event emission contract
+- [.claude/skills/crumb/SKILL.md](./.claude/skills/crumb/SKILL.md) · [.crumb/presets/](./.crumb/presets/): Host entry point and preset files
+- [wiki/](./wiki/): Design rationale and decision records ([v0.4 architecture](./wiki/concepts/bagelcode-system-architecture-v0.4.md), [v0.1 spec](./wiki/concepts/bagelcode-system-architecture-v0.1.md), [Verifier isolation matrix](./wiki/concepts/bagelcode-verifier-isolation-matrix.md), [5 core claims](./wiki/synthesis/bagelcode-frontier-rationale-5-claims.md))
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+MIT
